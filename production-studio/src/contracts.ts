@@ -21,6 +21,8 @@ export interface PanelReport {
   bytes: number;
   paths: number;
   groups: number;
+  designParts?: number;
+  coordinateDigits?: number;
   rasters: number;
   subpaths: number;
   curves: number;
@@ -40,6 +42,7 @@ export interface Report {
   renderer: string;
   cmykProfile: string;
   packageBytes: number;
+  editableEPS?: boolean;
 }
 
 export interface Job {

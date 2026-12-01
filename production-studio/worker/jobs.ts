@@ -35,7 +35,7 @@ export async function commit(env: Env, id: string, result: Report) {
   const now = Date.now();
   await env.DB.batch([
     env.DB.prepare("INSERT INTO job_events (job_id, step, phase, message, at) VALUES (?, 6, 'complete', ?, ?) ON CONFLICT DO NOTHING")
-      .bind(id, "Master ZIP and both EPS downloads are ready.", now),
+      .bind(id, "Both layered EPS files and the Master ZIP are ready.", now),
     env.DB.prepare("UPDATE jobs SET status = 'complete', stage = 6, report = ?, updated_at = ?, finished_at = ? WHERE id = ? AND status = 'running'")
       .bind(JSON.stringify(result), now, now, id),
   ]);

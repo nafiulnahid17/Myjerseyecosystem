@@ -4,6 +4,7 @@ import { identity } from "./auth";
 import { dimensions, INPUT_LIMIT, sha256 } from "./images";
 import { detail, jobRow, record, toJob } from "./jobs";
 import { approvedArtworkPrompt, runtimeManifest } from "./openai";
+import { editableEPSName } from "./reports";
 
 export { JerseyProduction } from "./workflow";
 
@@ -91,7 +92,8 @@ async function download(env: Env, row: JobRow, file: string) {
   const locked = masters.includes(file) && (file.startsWith("front") ? row.front_ready : row.back_ready);
   const exportable = row.status === "complete" && (Object.hasOwn(downloads, file) || previews.includes(file));
   if (!locked && !exportable) return error("This production file is not available.", 404);
-  const stored = await env.BUCKET.get(prefix(row.id) + file);
+  const output = file.endsWith(".eps") && toJob(row).report?.editableEPS ? editableEPSName(file) : file;
+  const stored = await env.BUCKET.get(prefix(row.id) + output);
   if (!stored) return error("This production file is not available.", 404);
   const headers = new Headers(noStore);
   stored.writeHttpMetadata(headers);

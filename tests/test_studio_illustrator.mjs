@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { writeIllustratorEPS } from "../production-studio/worker/designer.ts";
+import { auditEPS } from "../production-studio/worker/eps.ts";
+
+const rect = "0 0 moveto\n1408 0 lineto\n1408 1984 lineto\n0 1984 lineto\nclosepath\n";
+const legacy = `%!PS-Adobe-3.0 EPSF-3.0
+%%BoundingBox: 0 0 1584 2232
+%%HiResBoundingBox: 0 0 1584.000000 2232.000000
+%%LanguageLevel: 2
+%%DocumentProcessColors: Cyan Magenta Yellow Black
+%%Pages: 1
+save
+gsave
+0 2232 translate
+1.125 -1.125 scale
+newpath
+${rect}clip
+0 0 0 0 setcmykcolor
+newpath
+${rect}fill
+0.7 0.1 0.2 0.3 setcmykcolor
+newpath
+100 100 moveto
+160 100 180 100 200 200 curveto
+100 200 lineto
+closepath
+120 140 moveto
+130 150 lineto
+120 160 lineto
+closepath
+eofill
+0 0.5 0.9 0 setcmykcolor
+newpath
+700 600 moveto
+800 650 lineto
+750 660 lineto
+closepath
+fill
+grestore
+restore
+showpage
+%%EOF
+`;
+const bytes = new TextEncoder().encode(legacy);
+const shapes = [];
+const audit = auditEPS(bytes.buffer, shape => shapes.push(shape));
+const output = writeIllustratorEPS("FRONT_BODY.eps", shapes, audit.clips === 1, shape => shape.rings === 2 ? "Airplane" : "Stripes");
+const eps = new TextDecoder().decode(output.bytes);
+
+test("the EPS contains unlocked, named layers with native vector groups", () => {
+  assert.equal(audit.paths, 3);
+  assert.equal(output.designParts, 3);
+  assert.equal(output.groups, 3);
+  assert.match(eps, /^%!PS-Adobe-3\.0 EPSF-3\.0\n/);
+  const layers = [...eps.matchAll(/^%AI5_BeginLayer\n1 1 1 1 0 0 \d+ \d+ \d+ \d+ Lb\n\(([^\n]*)\) Ln\nu\n0 A\n([\s\S]*?)\nU\nLB\n%AI5_EndLayer--$/gm)];
+  assert.deepEqual(layers.map(([, label]) => label), ["Background and shading", "Airplane", "Stripes"]);
+  const airplane = layers[1][2];
+  assert.match(airplane, /^0\.7 0\.1 0\.2 0\.3 k\n1 XR\n\*u\n112\.5 2119\.5 m\n180 2119\.5 202\.5 2119\.5 225 2007 C\n/);
+  assert.equal(airplane.split("\n").filter(line => line === "f").length, 2);
+  assert.match(airplane, /\nf\n\*U$/);
+  assert.match(eps, /%%BeginSetup\n0 0 1584 2232 rectclip\n%%EndSetup/);
+  assert.doesNotMatch(eps.slice(eps.indexOf("%%EndSetup")), /(?:[\s]|^)\b(?:clip|rectclip|image|colorimage|imagemask)\b/);
+});
+
+test("an arbitrary artwork mask cannot be silently converted to an artboard trim", () => {
+  const invalid = new TextEncoder().encode(legacy.replace("1408 0 lineto", "1000 0 lineto"));
+  assert.throws(() => auditEPS(invalid.buffer, () => {}), /rectangular print trim/);
+});

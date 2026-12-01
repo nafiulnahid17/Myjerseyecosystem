@@ -2,13 +2,15 @@ import { strToU8, zipSync } from "fflate";
 import type { PanelReport } from "../src/contracts";
 import type { Env, JobRow } from "./bindings";
 import { prefix } from "./bindings";
-import { auditEPS } from "./eps";
+import { auditEPS, type VectorPaint } from "./eps";
+import { writeIllustratorEPS } from "./designer";
 import { dimensions, sha256 } from "./images";
 import { hostedArtifact, hostedFiles, ProductionError } from "./openai";
 
 export const panelSides = ["front", "back"] as const;
 export type Side = typeof panelSides[number];
 export const epsName = (side: Side) => side.toUpperCase() + "_BODY.eps";
+export const editableEPSName = (file: string) => "editable-" + file;
 
 interface PanelValidation {
   masterSha256: string;
@@ -86,7 +88,7 @@ export async function validatePanel(
 }
 
 function technicalText(
-  row: JobRow, report: { front: PanelReport; back: PanelReport }, validation: Validation, at: number,
+  row: JobRow, report: { front: PanelReport; back: PanelReport }, validation: Validation, hashes: Record<Side, string>, at: number,
 ) {
   const sections = panelSides.map(side => {
     const item = report[side];
@@ -101,7 +103,8 @@ function technicalText(
       "  Color: native process Cyan, Magenta, Yellow, Black",
       "  Colors: " + item.cmykColors,
       "  Filled paths and editable objects: " + item.paths,
-      "  Recorded color/tonal groups: " + item.groups,
+      "  Design part labels / unlocked EPS layers: " + item.designParts + " / " + item.groups,
+      "  Coordinate precision in points (decimal digits): " + item.coordinateDigits,
       "  Total subpaths: " + item.subpaths,
       "  Compound fills: " + item.compounds,
       "  Cubic commands: " + item.curves,
@@ -113,12 +116,13 @@ function technicalText(
       "  Embedded raster objects: " + item.rasters,
       "  Resolution independence: verified native paths",
       "  Total area coverage: " + item.maxInk.toFixed(2) + "%",
-      "  600 DPI rendering verified: " + item.proof.join(" x ") + " px",
+      "  600 DPI trace proof: " + item.proof.join(" x ") + " px",
       "  Luminance SSIM: " + item.compare.ssim,
       "  Delta E 2000 (mean / 95th percentile): " + item.compare.meanDeltaE + " / " + item.compare.p95DeltaE,
       "  RGB MAE / RMSE (0-255): " + v.compare.mae + " / " + v.compare.rmse,
       "  Approved master SHA-256: " + v.masterSha256,
-      "  EPS SHA-256: " + v.epsSha256,
+      "  Verified trace SHA-256: " + v.epsSha256,
+      "  Downloaded layered EPS SHA-256: " + hashes[side],
     ].join("\n");
   });
   return [
@@ -132,26 +136,45 @@ function technicalText(
     "",
     ...sections.flatMap(section => [section, ""]),
     "Color checks compare each rendered EPS with its own canonical RGB artwork. RGB colors outside the CMYK gamut and very fine tonal transitions can differ.",
-    "The EPS contains separately painted vector contours and compound paths. Host editor grouping behavior depends on its EPS importer.",
-    "Adobe Illustrator import and your final printer ICC profile are outside this preflight.",
+    "Open either EPS with File > Open in Illustrator. The files contain named, unlocked layers and native CMYK vector groups.",
+    "Layers use the documented legacy Illustrator EPS format. A part can occupy multiple layers where artworks overlap in the paint order.",
+    "The 600 DPI trace preflight measures the same CMYK contours. Reordering is limited to paths whose bounds cannot intersect.",
     "",
   ].join("\n");
 }
 
 export async function packageOutput(env: Env, row: JobRow, validation: Validation, front: PanelReport, back: PanelReport) {
-  const files: Parameters<typeof zipSync>[0] = {
-    "TECHNICAL_REPORT.txt": strToU8(technicalText(row, { front, back }, validation, Date.now())),
-  };
+  const files: Parameters<typeof zipSync>[0] = {};
+  const reports = { front: { ...front }, back: { ...back } };
+  const hashes = { front: "", back: "" };
+  const jobPrefix = prefix(row.id);
   for (const side of panelSides) {
     for (const file of [epsName(side), side + "-artwork.jpg"]) {
       const saved = await env.BUCKET.get(prefix(row.id) + file);
       if (!saved) throw new ProductionError("A validated production file is unavailable for packaging.");
-      files[file.endsWith(".jpg") ? side.toUpperCase() + "_ARTWORK.jpg" : file] =
-        [new Uint8Array(await saved.arrayBuffer()), { level: file.endsWith(".jpg") ? 0 : 1 }];
+      const data = await saved.arrayBuffer();
+      const isArtwork = file.endsWith(".jpg");
+      if (!isArtwork) {
+        await requireHash(data, validation[side].epsSha256);
+        const shapes: VectorPaint[] = [];
+        const audit = auditEPS(data, shape => shapes.push(shape));
+        const panel = writeIllustratorEPS(file, shapes, audit.clips > 0);
+        reports[side].designParts = panel.designParts;
+        reports[side].groups = panel.groups;
+        reports[side].bytes = panel.bytes.byteLength;
+        reports[side].coordinateDigits = panel.coordinateDigits;
+        hashes[side] = await sha256(panel.bytes);
+        await env.BUCKET.put(jobPrefix + editableEPSName(file), panel.bytes, {
+          httpMetadata: { contentType: "application/postscript" },
+        });
+        files[file] = [panel.bytes, { level: 1 }];
+      } else {
+        files[side.toUpperCase() + "_ARTWORK.jpg"] = [new Uint8Array(data), { level: 0 }];
+      }
     }
   }
+  files["TECHNICAL_REPORT.txt"] = strToU8(technicalText(row, reports, validation, hashes, Date.now()));
   const packed = zipSync(files, { level: 1 });
-  const key = prefix(row.id) + "master.zip";
-  await env.BUCKET.put(key, packed, { httpMetadata: { contentType: "application/zip" } });
-  return { front, back, renderer: validation.renderer, cmykProfile: validation.cmykProfile, packageBytes: packed.byteLength };
+  await env.BUCKET.put(jobPrefix + "master.zip", packed, { httpMetadata: { contentType: "application/zip" } });
+  return { ...reports, renderer: validation.renderer, cmykProfile: validation.cmykProfile, packageBytes: packed.byteLength, editableEPS: true };
 }

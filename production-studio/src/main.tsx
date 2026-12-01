@@ -309,7 +309,9 @@ function ProductionPage({job, navigate}: {job: Job; navigate: (path:string) => v
 function TechnicalReport({ job, report }: { job: Job; report: Report }) {
   const metrics: [LucideIcon, string, number, number][] = [
     [Spline, "Vector Paths", report.front.paths, report.back.paths],
-    [Layers3, "Vector Groups", report.front.groups, report.back.groups],
+    report.editableEPS
+      ? [Layers3, "Design Parts", report.front.designParts ?? 0, report.back.designParts ?? 0]
+      : [Layers3, "Color Groups", report.front.groups, report.back.groups],
     [ImageIcon, "Embedded Rasters", report.front.rasters, report.back.rasters]
   ];
   return <section className="glass panel report-panel">
@@ -332,6 +334,9 @@ function TechnicalReport({ job, report }: { job: Job; report: Report }) {
         <p>{report.cmykProfile} · {report.renderer}</p>
       </details>
       <motion.a className="primary-button" whileTap={{ scale: 0.985 }} href={artifact(job.id, "master.zip")}><Download/>Download Master ZIP</motion.a>
+      {report.editableEPS && <details className="proof-details"><summary>Edit design parts in Illustrator</summary>
+        <p>Open either EPS with File → Open. Select a group on the artboard or use the named layers to find its design part.</p>
+      </details>}
     </div>
   </section>;
 }
