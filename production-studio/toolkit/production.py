@@ -288,6 +288,45 @@ def measure(master, render):
             "rmse": round(float(np.sqrt(np.square(a-b).mean())), 5)}
 
 
+def verify_frame(master, render):
+    """Detect a missing strip even if a renderer returns the correct page size."""
+    if master.size != render.size:
+        raise ValueError("The EPS proof does not cover the complete master frame")
+    source = np.asarray(master, dtype=np.int16)
+    proof = np.asarray(render, dtype=np.int16)
+    width, height = master.size
+    x_band, y_band = max(1, width // 20), max(1, height // 20)
+    edges = {
+        "top": (slice(0, y_band), slice(None)),
+        "right": (slice(None), slice(width - x_band, width)),
+        "bottom": (slice(height - y_band, height), slice(None)),
+        "left": (slice(None), slice(0, x_band)),
+    }
+    evidence = {}
+    for edge, region in edges.items():
+        expected, actual = source[region], proof[region]
+        error = np.abs(expected - actual)
+        evidence[edge] = round(float(error.mean()), 4)
+        # Ordinary CMYK tone shifts still have structure. A uniform edge
+        # matching the paper (or the other background) can conceal a crop.
+        axis = 1 if edge in ("top", "bottom") else 0
+        for sample, rendered in zip(np.array_split(expected, 4, axis), np.array_split(actual, 4, axis)):
+            if not rendered.size:
+                continue
+            # A strip replaced by white paper can be detected even when
+            # the artwork near that edge originally had a uniform ink.
+            paper = rendered.min(axis=-1) >= 249
+            colored = sample.min(axis=-1) <= 192
+            if np.mean(paper & colored) > .65:
+                raise ValueError(f"A large part of the {edge} artwork edge is missing from the EPS proof")
+            contrast = np.ptp(np.percentile(sample, [10,90], axis=(0,1)), axis=0).max()
+            render_contrast = np.ptp(np.percentile(rendered, [10,90], axis=(0,1)), axis=0).max()
+            large_error = np.max(np.abs(sample-rendered),axis=-1)>=48
+            if contrast >= 34 and render_contrast <= 5 and np.mean(large_error) > .25:
+                raise ValueError(f"The {edge} artwork lost a substantial graphic region in the EPS proof")
+    return evidence
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("front", type=Path)
@@ -327,10 +366,12 @@ def main():
         output = args.directory / (side.upper() + "_BODY.eps")
         preview = args.directory / (side + "-proof.jpg")
         render = fit_render(output, preview)
-        metrics = measure(load_master(path), render)
+        master = load_master(path)
+        frame = verify_frame(master, render)
+        metrics = measure(master, render)
         render.thumbnail((900, 1268), Image.Resampling.LANCZOS)
         render.save(preview, quality=91, optimize=True, icc_profile=Path(SRGB).read_bytes())
-        result[side].update({"compare": metrics, "proof": render_600_dpi(output),
+        result[side].update({"compare": metrics, "frameEdges": frame, "proof": render_600_dpi(output),
                              "previewSha256": digest(preview), "artworkSha256": digest(args.directory / (side + "-artwork.jpg"))})
         print(f"MYJERSEY_PROOF_DONE={side}", flush=True)
 

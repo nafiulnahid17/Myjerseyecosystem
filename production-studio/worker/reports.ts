@@ -24,6 +24,7 @@ interface PanelValidation {
   palette: number;
   designParts?: string[];
   displaySwatches?: DisplaySwatch[];
+  frameEdges?: Record<"top" | "right" | "bottom" | "left", number>;
 }
 
 interface Validation {
@@ -41,6 +42,8 @@ const hashPattern = /^[0-9a-f]{64}$/;
 function isPanelMetrics(value: PanelValidation, masterHash: string) {
   if (!value || value.masterSha256 !== masterHash || ![value.epsSha256, value.previewSha256, value.artworkSha256].every(hash => hashPattern.test(hash))) return false;
   const swatches = value.displaySwatches;
+  const edges = value.frameEdges;
+  if (edges && ![edges.top, edges.right, edges.bottom, edges.left].every(edge => check(edge, 0, 255))) return false;
   if (swatches !== undefined && (!Array.isArray(swatches) || !swatches.length || swatches.length > 104 ||
       !swatches.every(swatch => Array.isArray(swatch) && swatch.length === 7 &&
         swatch.slice(0, 4).every(channel => check(channel, 0, 1)) &&
@@ -131,6 +134,10 @@ function technicalText(
       "  Luminance SSIM: " + item.compare.ssim,
       "  Delta E 2000 (mean / 95th percentile): " + item.compare.meanDeltaE + " / " + item.compare.p95DeltaE,
       "  RGB MAE / RMSE (0-255): " + v.compare.mae + " / " + v.compare.rmse,
+      ...(v.frameEdges ? [
+        "  Full frame proof checks: top " + v.frameEdges.top + ", right " + v.frameEdges.right +
+          ", bottom " + v.frameEdges.bottom + ", left " + v.frameEdges.left + " RGB mean error on 0-255 scale",
+      ] : []),
       "  Approved master SHA-256: " + v.masterSha256,
       "  Verified trace SHA-256: " + v.epsSha256,
       "  Downloaded layered EPS SHA-256: " + hashes[side],
