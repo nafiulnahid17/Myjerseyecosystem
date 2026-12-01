@@ -275,22 +275,22 @@ async function k(e, n, r, i) {
 	if (o?.customMetadata?.sha256) return o.customMetadata.sha256;
 	let d = await e.BUCKET.get(i);
 	if (!d) throw new b("The uploaded reference is unavailable.");
-	let f = await O(e), p = new FormData();
-	p.set("model", v), p.set("prompt", r === "front" ? f : f.replace("TARGET SURFACE: FRONT BODY", "TARGET SURFACE: BACK BODY")), p.set("image[]", await d.blob(), "reference" + l(n.source_type)), p.set("size", s.width + "x" + s.height), p.set("quality", "xhigh"), p.set("background", "opaque"), p.set("output_format", "png"), p.set("n", "1");
-	let m = (await (await x(e, "/images/edits", {
+	let f = await O(e), p = r === "front" ? f : f.replace("TARGET SURFACE: FRONT BODY", "TARGET SURFACE: BACK BODY"), m = new FormData();
+	m.set("model", v), m.set("prompt", p + "\n\nFULL PANEL FRAMING: Show the complete top-to-hem artwork composition at the requested aspect ratio. Keep every discrete graphic and its endpoints fully visible inside the four edges. Extend continuous background artwork to each edge. Allow edge crossings only for intentionally full-bleed background patterns. Reconstruct concealed areas consistently without zooming into the visible portion."), m.set("image[]", await d.blob(), "reference" + l(n.source_type)), m.set("size", s.width + "x" + s.height), m.set("quality", "xhigh"), m.set("background", "opaque"), m.set("output_format", "png"), m.set("n", "1");
+	let h = (await (await x(e, "/images/edits", {
 		method: "POST",
-		body: p
+		body: m
 	}, 48e4)).json()).data?.[0]?.b64_json;
-	if (!m || m.length > 21e6) throw new b("Artwork generation did not return a usable master.");
-	let h = T(m), g = c(h);
-	if (!g || g.type !== "image/png" || g.width !== s.width || g.height !== s.height) throw new b("Generated artwork did not match the required 2K portrait dimensions.");
-	let _ = await u(h);
-	if (!await e.BUCKET.put(a, h, {
+	if (!h || h.length > 21e6) throw new b("Artwork generation did not return a usable master.");
+	let g = T(h), _ = c(g);
+	if (!_ || _.type !== "image/png" || _.width !== s.width || _.height !== s.height) throw new b("Generated artwork did not match the required 2K portrait dimensions.");
+	let S = await u(g);
+	if (!await e.BUCKET.put(a, g, {
 		onlyIf: { etagDoesNotMatch: "*" },
 		httpMetadata: { contentType: "image/png" },
-		customMetadata: { sha256: _ }
+		customMetadata: { sha256: S }
 	})) throw new b("A different artwork master is already locked for this panel.");
-	return _;
+	return S;
 }
 async function A(e, t) {
 	let n = await e.ASSETS.fetch("https://my-jersey.internal/_pipeline/" + t);
@@ -1176,10 +1176,15 @@ function at(e, t) {
 		e.previewSha256,
 		e.artworkSha256
 	].every((e) => it.test(e))) return !1;
-	let n = e.displaySwatches;
-	if (n !== void 0 && (!Array.isArray(n) || !n.length || n.length > 104 || !n.every((e) => Array.isArray(e) && e.length === 7 && e.slice(0, 4).every((e) => Z(e, 0, 1)) && e.slice(4).every((e) => Number.isInteger(e) && Z(e, 0, 255))))) return !1;
-	let { compare: r, proof: i } = e;
-	return i?.length === 2 && i[0] === 13200 && i[1] === 18600 && !!r && Z(r.ssim, -1, 1) && Z(r.meanDeltaE, 0, 140) && Z(r.p95DeltaE, 0, 140) && Z(r.mae, 0, 255) && Z(r.rmse, 0, 255) && Z(e.inkCoverage, 0, 400) && Number.isInteger(e.filledPaths);
+	let n = e.displaySwatches, r = e.frameEdges;
+	if (r && ![
+		r.top,
+		r.right,
+		r.bottom,
+		r.left
+	].every((e) => Z(e, 0, 255)) || n !== void 0 && (!Array.isArray(n) || !n.length || n.length > 104 || !n.every((e) => Array.isArray(e) && e.length === 7 && e.slice(0, 4).every((e) => Z(e, 0, 1)) && e.slice(4).every((e) => Number.isInteger(e) && Z(e, 0, 255))))) return !1;
+	let { compare: i, proof: a } = e;
+	return a?.length === 2 && a[0] === 13200 && a[1] === 18600 && !!i && Z(i.ssim, -1, 1) && Z(i.meanDeltaE, 0, 140) && Z(i.p95DeltaE, 0, 140) && Z(i.mae, 0, 255) && Z(i.rmse, 0, 255) && Z(e.inkCoverage, 0, 400) && Number.isInteger(e.filledPaths);
 }
 async function ot(e, t, n) {
 	let r = await I(e, t, ["validation.json", ...tt.flatMap((e) => [
@@ -1252,6 +1257,7 @@ function lt(e, t, n, r, i) {
 			"  Luminance SSIM: " + i.compare.ssim,
 			"  Delta E 2000 (mean / 95th percentile): " + i.compare.meanDeltaE + " / " + i.compare.p95DeltaE,
 			"  RGB MAE / RMSE (0-255): " + a.compare.mae + " / " + a.compare.rmse,
+			...a.frameEdges ? ["  Full frame proof checks: top " + a.frameEdges.top + ", right " + a.frameEdges.right + ", bottom " + a.frameEdges.bottom + ", left " + a.frameEdges.left + " RGB mean error on 0-255 scale"] : [],
 			"  Approved master SHA-256: " + a.masterSha256,
 			"  Verified trace SHA-256: " + a.epsSha256,
 			"  Downloaded layered EPS SHA-256: " + r[e],

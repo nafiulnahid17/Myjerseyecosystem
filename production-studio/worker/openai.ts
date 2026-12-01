@@ -136,9 +136,14 @@ export async function generatePanel(env: Env, row: JobRow, side: "front" | "back
   if (!source) throw new ProductionError("The uploaded reference is unavailable.");
 
   const masterPrompt = await approvedArtworkPrompt(env);
+  const panelPrompt = side === "front" ? masterPrompt :
+    masterPrompt.replace("TARGET SURFACE: FRONT BODY", "TARGET SURFACE: BACK BODY");
+  const frame = "\n\nFULL PANEL FRAMING: Show the complete top-to-hem artwork composition at the requested aspect ratio. " +
+    "Keep every discrete graphic and its endpoints fully visible inside the four edges. Extend continuous background artwork to each edge. " +
+    "Allow edge crossings only for intentionally full-bleed background patterns. Reconstruct concealed areas consistently without zooming into the visible portion.";
   const form = new FormData();
   form.set("model", FLARE);
-  form.set("prompt", side === "front" ? masterPrompt : masterPrompt.replace("TARGET SURFACE: FRONT BODY", "TARGET SURFACE: BACK BODY"));
+  form.set("prompt", panelPrompt + frame);
   form.set("image[]", await source.blob(), "reference" + imageExtension(row.source_type));
   form.set("size", MASTER_SIZE.width + "x" + MASTER_SIZE.height);
   form.set("quality", "xhigh");
