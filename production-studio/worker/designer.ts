@@ -68,7 +68,8 @@ function designGroups(shapes: VectorPaint[], labelPart?: PartLabeler) {
 
 export function writeIllustratorEPS(file: string, shapes: VectorPaint[], printTrim: boolean, labelPart?: PartLabeler) {
   if (!/^[A-Z0-9_]+\.eps$/.test(file) || !shapes.length) throw new Error("An editable EPS needs audited artwork and a valid file name.");
-  const { parts, groups } = designGroups(shapes, labelPart);
+  const wholeDesignParts = shapes.some(shape => shape.part !== undefined);
+  const { parts, groups } = wholeDesignParts ? mappedGroups(shapes) : designGroups(shapes, labelPart);
   // These are the published Illustrator 7 layer and path operators. The local
   // PostScript definitions let ordinary Level 2 printer interpreters paint them.
   const body = [`%!PS-Adobe-3.0 EPSF-3.0
@@ -141,5 +142,28 @@ ${printTrim ? "0 0 1584 2232 rectclip\n" : ""}%%EndSetup
     coordinateDigits = digits;
   }
   if (document.length >= 10_000_000) throw new Error("The layered EPS exceeded the 10 MB production limit.");
-  return { bytes: new TextEncoder().encode(document), designParts: parts.length, groups: groups.length, coordinateDigits };
+  return { bytes: new TextEncoder().encode(document), designParts: parts.length, groups: groups.length, coordinateDigits, wholeDesignParts };
+}
+
+function mappedGroups(shapes: VectorPaint[]) {
+  const groups: { label: string; shapes: VectorPaint[] }[] = [];
+  const used = new Set<string>();
+  for (const shape of shapes) {
+    const label = shape.part;
+    if (!label || !/^[A-Za-z0-9][A-Za-z0-9 &/_-]{0,47}$/.test(label)) {
+      throw new Error("An editable path is missing its design part.");
+    }
+    let group = groups.at(-1);
+    if (group?.label !== label) {
+      const key = label.toLowerCase();
+      if (used.has(key)) {
+        throw new Error("A design part spans separate paint sections.");
+      }
+      used.add(key);
+      group = { label, shapes: [] };
+      groups.push(group);
+    }
+    group.shapes.push(shape);
+  }
+  return { groups, parts: groups.map(group => group.label) };
 }

@@ -6,12 +6,65 @@ import gzip
 import hashlib
 import json
 import re
+import shutil
+import tarfile
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parent.parent
 PREFIX = "my-jersey-studio/"
 DEST = ROOT / "production-studio" / ".runtime"
+TOOLKIT = ROOT / "production-studio" / "toolkit"
+
+
+def prepare_runtime(setup, prefix, names, prompt):
+    """Update the tracing code while retaining the approved runtime dependencies."""
+    replacements = {f"toolkit/{name}": TOOLKIT / name for name in ("production.py", "parts.py")}
+    with TemporaryDirectory(dir=DEST.parent) as directory:
+        staging = Path(directory)
+        original, compiled = staging / "original.tar.gz", staging / "compiled.tar.gz"
+        with original.open("wb") as archive:
+            for entry in names[1:]:
+                with setup.open(prefix + entry["name"]) as part:
+                    shutil.copyfileobj(part, archive)
+        with tarfile.open(original, "r|gz") as archive, tarfile.open(str(compiled), "w|gz") as updated:
+            for member in archive:
+                if member.name not in replacements:
+                    stream = archive.extractfile(member) if member.isfile() else None
+                    updated.addfile(member, stream)
+            for name, source in replacements.items():
+                updated.add(source, arcname=name)
+
+        parts = []
+        with compiled.open("rb") as archive:
+            while chunk := archive.read(14_000_000):
+                if len(parts) >= 39:
+                    raise ValueError("The updated Studio runtime is too large")
+                name = f"runtime.part{len(parts):02d}"
+                (staging / name).write_bytes(chunk)
+                parts.append({"name": name, "bytes": len(chunk), "sha256": hashlib.sha256(chunk).hexdigest()})
+        launcher = (TOOLKIT / "launch.py").read_text()
+        launcher = launcher.replace("RUNTIME_PARTS = []", "RUNTIME_PARTS = " + repr([
+            (part["name"], part["sha256"]) for part in parts
+        ])).encode()
+        (staging / "launch.py").write_bytes(launcher)
+        records = [{"name": "launch.py", "bytes": len(launcher), "sha256": hashlib.sha256(launcher).hexdigest()}, *parts]
+        (staging / "manifest.json").write_text(json.dumps(records, indent=2) + "\n")
+        secret = staging / "approved-prompt.gz.b64"
+        secret.write_bytes(prompt)
+        secret.chmod(0o600)
+
+        DEST.mkdir(parents=True, exist_ok=True)
+        for entry in records:
+            name = entry["name"]
+            (staging / name).replace(DEST / name)
+        (staging / secret.name).replace(DEST / secret.name)
+        (staging / "manifest.json").replace(DEST / "manifest.json")
+        current = {part["name"] for part in parts}
+        for previous in DEST.glob("runtime.part*"):
+            if previous.name not in current:
+                previous.unlink()
 
 parser = argparse.ArgumentParser()
 parser.add_argument("setup_zip", type=Path)
@@ -51,16 +104,7 @@ with ZipFile(args.setup_zip) as z:
     if len(prompt) > 5120:
         raise ValueError("The compressed Studio prompt exceeds the Worker's secret size limit")
 
-    DEST.mkdir(parents=True, exist_ok=True)
-    for previous in DEST.glob("runtime.part*"):
-        previous.unlink()
-    for entry in names:
-        name = entry["name"]
-        (DEST / name).write_bytes(z.read(runtime + name))
-    (DEST / "manifest.json").write_bytes(manifest_bytes)
-    secret = DEST / "approved-prompt.gz.b64"
-    secret.write_bytes(prompt)
-    secret.chmod(0o600)
+    prepare_runtime(z, runtime, names, prompt)
 
 config = json.loads((ROOT / "wrangler.jsonc").read_text())
 config["d1_databases"] = [{

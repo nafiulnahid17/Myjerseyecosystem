@@ -307,10 +307,11 @@ function ProductionPage({job, navigate}: {job: Job; navigate: (path:string) => v
 }
 
 function TechnicalReport({ job, report }: { job: Job; report: Report }) {
+  const wholeDesignParts = report.front.wholeDesignParts && report.back.wholeDesignParts;
   const metrics: [LucideIcon, string, number, number][] = [
     [Spline, "Vector Paths", report.front.paths, report.back.paths],
     report.editableEPS
-      ? [Layers3, "Design Parts", report.front.designParts ?? 0, report.back.designParts ?? 0]
+      ? [Layers3, wholeDesignParts ? "Whole Design Groups" : "Editable Layers", report.front.groups, report.back.groups]
       : [Layers3, "Color Groups", report.front.groups, report.back.groups],
     [ImageIcon, "Embedded Rasters", report.front.rasters, report.back.rasters]
   ];

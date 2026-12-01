@@ -67,3 +67,27 @@ test("an arbitrary artwork mask cannot be silently converted to an artboard trim
   const invalid = new TextEncoder().encode(legacy.replace("1408 0 lineto", "1000 0 lineto"));
   assert.throws(() => auditEPS(invalid.buffer, () => {}), /rectangular print trim/);
 });
+
+test("each mapped multi-color feature exports as a single named group", () => {
+  const mapped = legacy
+    .replace("clip\n", "clip\n%%DesignPart: Background and shared pattern\n")
+    .replace("0.7 0.1 0.2 0.3 setcmykcolor", "%%DesignPart: Flight artwork\n0.7 0.1 0.2 0.3 setcmykcolor");
+  const data = new TextEncoder().encode(mapped);
+  const strokes = [];
+  const audit = auditEPS(data.buffer, shape => strokes.push(shape));
+  assert.deepEqual(audit.partNames, ["Background and shared pattern", "Flight artwork"]);
+  assert.deepEqual(strokes.map(shape => shape.part), ["Background and shared pattern", "Flight artwork", "Flight artwork"]);
+  const panel = writeIllustratorEPS("FRONT_BODY.eps", strokes, true, () => {
+    throw new Error("Mapped artwork must bypass the inferred groups");
+  });
+  assert.equal(panel.designParts, 2);
+  assert.equal(panel.groups, 2);
+  assert.equal(panel.wholeDesignParts, true);
+  const result = new TextDecoder().decode(panel.bytes);
+  const group = result.split("(Flight artwork) Ln\n")[1].split("\nU\n")[0];
+  assert.match(group, /0\.7 0\.1 0\.2 0\.3 k[\s\S]*0 0\.5 0\.9 0 k/);
+
+  const repeated = new TextEncoder().encode(mapped.replace("0 0.5 0.9 0 setcmykcolor",
+    "%%DesignPart: flight artwork\n0 0.5 0.9 0 setcmykcolor"));
+  assert.throws(() => auditEPS(repeated.buffer), /repeated design part/);
+});

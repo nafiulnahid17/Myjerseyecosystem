@@ -22,6 +22,7 @@ export interface PanelReport {
   paths: number;
   groups: number;
   designParts?: number;
+  wholeDesignParts?: boolean;
   coordinateDigits?: number;
   rasters: number;
   subpaths: number;
