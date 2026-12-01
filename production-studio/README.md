@@ -6,6 +6,8 @@ The Workflow generates two 1,408 × 1,984 artwork images, locks the masters and 
 
 The Production stage identifies the main graphics on each locked master and traces every feature as one group. The Front and Back EPS downloads contain an unlocked named layer per group, with native CMYK paths inside. Use **File → Open** in desktop Illustrator and select a group in the Layers panel. The same EPS files are included in the Master ZIP.
 
+The Master ZIP also contains a layered SVG for each panel. Inkscape opens these SVGs directly with the named layers, selectable feature groups and individual paths intact. The files use the same geometry and paint order as the EPS with sRGB soft-proof colors. Use the CMYK EPS for print production.
+
 ## Connect production
 
 Use the original `My_Jersey_Studio_Setup.zip` and the Cloudflare account for `myjerseyecosystem`. Create a D1 database named `my-jersey-jobs` and a private R2 bucket for job artifacts. Configure Cloudflare Access for the Studio API under the ecosystem hostname and use the Access team's domain and application audience.

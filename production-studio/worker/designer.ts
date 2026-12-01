@@ -1,6 +1,8 @@
 import type { VectorFootprint, VectorPaint } from "./eps";
 
 type PartLabeler = (shape: VectorFootprint, index: number) => string | undefined;
+type ArtworkGroup = { label: string; shapes: VectorPaint[] };
+export type DisplaySwatch = [number, number, number, number, number, number, number];
 
 const area = (shape: VectorFootprint) => (shape.right - shape.left) * (shape.bottom - shape.top);
 
@@ -34,7 +36,7 @@ function inferredParts(shapes: VectorFootprint[]): (shape: VectorFootprint) => s
 function designGroups(shapes: VectorPaint[], labelPart?: PartLabeler) {
   const identify = inferredParts(shapes);
   const parts: string[] = [];
-  const groups: { label: string; shapes: VectorPaint[] }[] = [];
+  const groups: ArtworkGroup[] = [];
   const last = new Map<string, number>();
   const columns = 32;
   const rows = 48;
@@ -67,6 +69,14 @@ function designGroups(shapes: VectorPaint[], labelPart?: PartLabeler) {
 }
 
 export function writeIllustratorEPS(file: string, shapes: VectorPaint[], printTrim: boolean, labelPart?: PartLabeler) {
+  return writePanel(file, shapes, printTrim, labelPart);
+}
+
+export function writeDesignerExports(file: string, shapes: VectorPaint[], printTrim: boolean, swatches?: DisplaySwatch[]) {
+  return writePanel(file, shapes, printTrim, undefined, swatches ?? []);
+}
+
+function writePanel(file: string, shapes: VectorPaint[], printTrim: boolean, labelPart?: PartLabeler, swatches?: DisplaySwatch[]) {
   if (!/^[A-Z0-9_]+\.eps$/.test(file) || !shapes.length) throw new Error("An editable EPS needs audited artwork and a valid file name.");
   const wholeDesignParts = shapes.some(shape => shape.part !== undefined);
   const { parts, groups } = wholeDesignParts ? mappedGroups(shapes) : designGroups(shapes, labelPart);
@@ -112,10 +122,12 @@ ${printTrim ? "0 0 1584 2232 rectclip\n" : ""}%%EndSetup
 %%Page: 1 1
 0 A\n`];
   const counts = new Map<string, number>();
+  const exportedGroups: ArtworkGroup[] = [];
   for (const { label, shapes: paths } of groups) {
     const count = (counts.get(label) ?? 0) + 1;
     counts.set(label, count);
     const name = count > 1 ? `${label} (${count})` : label;
+    exportedGroups.push({ label: name, shapes: paths });
     const escaped = name.replace(/[()\\]/g, "\\$&");
     body.push(`%AI5_BeginLayer\n1 1 1 1 0 0 11 40 145 128 Lb\n(${escaped}) Ln\nu\n0 A\n`);
     let previousInk = "";
@@ -137,16 +149,54 @@ ${printTrim ? "0 0 1584 2232 rectclip\n" : ""}%%EndSetup
   // shorten only the coordinate records to keep the downloadable EPS compact.
   for (const digits of [3, 2]) {
     if (document.length < 10_000_000) break;
-    document = full.replace(/^[-+\d. ]+ [mLC]$/gm, line =>
-      line.replace(/-?\d+\.\d+/g, value => String(Number(Number(value).toFixed(digits)))));
+    document = full.replace(/^[-+\d. ]+ [mLC]$/gm, line => roundCoordinates(line, digits));
     coordinateDigits = digits;
   }
   if (document.length >= 10_000_000) throw new Error("The layered EPS exceeded the 10 MB production limit.");
-  return { bytes: new TextEncoder().encode(document), designParts: parts.length, groups: groups.length, coordinateDigits, wholeDesignParts };
+  const svg = swatches && writeGroupedSVG(exportedGroups, coordinateDigits, swatches);
+  return { bytes: new TextEncoder().encode(document), designParts: parts.length, groups: groups.length,
+    coordinateDigits, wholeDesignParts, svg };
+}
+
+const roundCoordinates = (outline: string, digits: number) => digits === 5 ? outline :
+  outline.replace(/-?\d+\.\d+/g, value => String(Number(Number(value).toFixed(digits))));
+
+const hex = (channels: number[]) => "#" + channels.map(v => v.toString(16).padStart(2, "0")).join("");
+
+function writeGroupedSVG(groups: ArtworkGroup[], digits: number, swatches: DisplaySwatch[]) {
+  const colors = new Map(swatches.map(swatch => [swatch.slice(0, 4).join(" "), hex(swatch.slice(4))]));
+  const body = ['<?xml version="1.0" encoding="UTF-8"?>\n' +
+    '<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape" ' +
+    'width="22in" height="31in" viewBox="0 0 1584 2232" overflow="hidden">\n'];
+  groups.forEach(({ label, shapes }, index) => {
+    const name = label.replace(/&/g, "&amp;");
+    body.push(`<g id="layer-${index + 1}" inkscape:groupmode="layer" inkscape:label="${name}">\n` +
+      `<g id="part-${index + 1}" inkscape:label="${name}" transform="matrix(1 0 0 -1 0 2232)">\n`);
+    for (const shape of shapes) {
+      let color = colors.get(shape.ink);
+      if (!color) {
+        if (swatches.length) throw new Error("The editing palette does not cover a process ink.");
+        // Older jobs can finish using a display approximation. Their EPS
+        // still contains the exact process inks measured for the job.
+        const [c, m, y, k] = shape.ink.split(" ").map(Number);
+        color = hex([c, m, y].map(ink => Math.round(255 * (1 - ink) * (1 - k))));
+        colors.set(shape.ink, color);
+      }
+      const outline = roundCoordinates(shape.outline, digits)
+        .replace(/^([-+\d. ]+) ([mLC])$/gm, (_, coordinates: string, command: string) => command.toUpperCase() + coordinates)
+        .replace(/^f$/gm, "Z").replaceAll("\n", "");
+      body.push(`<path fill="${color}"${shape.evenOdd ? ' fill-rule="evenodd"' : ''} d="${outline}"/>\n`);
+    }
+    body.push("</g>\n</g>\n");
+  });
+  body.push("</svg>\n");
+  const bytes = new TextEncoder().encode(body.join(""));
+  if (bytes.byteLength >= 20_000_000) throw new Error("The layered editing file exceeded the 20 MB limit.");
+  return bytes;
 }
 
 function mappedGroups(shapes: VectorPaint[]) {
-  const groups: { label: string; shapes: VectorPaint[] }[] = [];
+  const groups: ArtworkGroup[] = [];
   const used = new Set<string>();
   for (const shape of shapes) {
     const label = shape.part;

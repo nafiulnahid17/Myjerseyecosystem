@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { writeIllustratorEPS } from "../production-studio/worker/designer.ts";
+import { writeDesignerExports, writeIllustratorEPS } from "../production-studio/worker/designer.ts";
 import { auditEPS } from "../production-studio/worker/eps.ts";
 
 const rect = "0 0 moveto\n1408 0 lineto\n1408 1984 lineto\n0 1984 lineto\nclosepath\n";
@@ -90,4 +90,26 @@ test("each mapped multi-color feature exports as a single named group", () => {
   const repeated = new TextEncoder().encode(mapped.replace("0 0.5 0.9 0 setcmykcolor",
     "%%DesignPart: flight artwork\n0 0.5 0.9 0 setcmykcolor"));
   assert.throws(() => auditEPS(repeated.buffer), /repeated design part/);
+});
+
+test("the editing SVG carries the same native paths, paint order and named groups as the EPS", () => {
+  const mapped = legacy
+    .replace("clip\n", "clip\n%%DesignPart: Background and shared pattern\n")
+    .replace("0.7 0.1 0.2 0.3 setcmykcolor", "%%DesignPart: Graphite & accents\n0.7 0.1 0.2 0.3 setcmykcolor");
+  const paths = [];
+  auditEPS(new TextEncoder().encode(mapped).buffer, path => paths.push(path));
+  const swatches = [[0, 0, 0, 0, 255, 255, 255], [0.7, 0.1, 0.2, 0.3, 77, 113, 144],
+    [0, 0.5, 0.9, 0, 246, 142, 54]];
+  const released = writeDesignerExports("FRONT_BODY.eps", paths, true, swatches);
+  assert.deepEqual(released.bytes, writeIllustratorEPS("FRONT_BODY.eps", paths, true).bytes);
+  const svg = new TextDecoder().decode(released.svg);
+  assert.match(svg, /width="22in" height="31in" viewBox="0 0 1584 2232"/);
+  assert.deepEqual([...svg.matchAll(/inkscape:groupmode="layer" inkscape:label="([^"]+)"/g)].map(match => match[1]),
+    ["Background and shared pattern", "Graphite &amp; accents"]);
+  assert.equal((svg.match(/<path /g) ?? []).length, 3);
+  assert.match(svg, /<g id="part-2"[^>]+transform="matrix\(1 0 0 -1 0 2232\)">/);
+  assert.match(svg, /fill="#4d7190" fill-rule="evenodd" d="M112\.5 2119\.5C180 2119\.5 202\.5 2119\.5 225 2007/);
+  assert.match(svg, /fill="#4d7190"[\s\S]*fill="#f68e36"/);
+  assert.doesNotMatch(svg, /<(?:image|script|clipPath)\b/);
+  assert.throws(() => writeDesignerExports("FRONT_BODY.eps", paths, true, swatches.slice(0, 2)), /does not cover/);
 });

@@ -326,7 +326,7 @@ function TechnicalReport({ job, report }: { job: Job; report: Report }) {
       <div className="report-spec"><Specs /></div>
       <div className="report-details">
         <div><Clock3 /><span>Total Time<strong>{elapsedTime((job.finishedAt ?? job.now) - (job.startedAt ?? job.createdAt))}</strong></span></div>
-        <div><FileArchive/><span><b>ZIP Contents</b><small>2 EPS files · Technical report · 2 artwork JPGs</small></span></div>
+        <div><FileArchive/><span><b>ZIP Contents</b><small>{report.layeredSVG ? "2 EPS · 2 layered SVG · 2 artwork JPG · Technical report" : "2 EPS files · Technical report · 2 artwork JPGs"}</small></span></div>
       </div>
       <details className="proof-details"><summary>Fidelity and color</summary>
         <p>SSIM {report.front.compare.ssim.toFixed(4)} front · {report.back.compare.ssim.toFixed(4)} back</p>
@@ -337,6 +337,9 @@ function TechnicalReport({ job, report }: { job: Job; report: Report }) {
       <motion.a className="primary-button" whileTap={{ scale: 0.985 }} href={artifact(job.id, "master.zip")}><Download/>Download Master ZIP</motion.a>
       {report.editableEPS && <details className="proof-details"><summary>Edit design parts in Illustrator</summary>
         <p>Open either EPS with File → Open. Select a group on the artboard or use the named layers to find its design part.</p>
+      </details>}
+      {report.layeredSVG && <details className="proof-details"><summary>Edit named layers in Inkscape</summary>
+        <p>Open either SVG from the Master ZIP. In Layers and Objects, select a design part to edit its whole group or expand it to edit individual paths.</p>
       </details>}
     </div>
   </section>;
