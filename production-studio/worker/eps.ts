@@ -22,6 +22,11 @@ export interface VectorFootprint {
   ink: string;
 }
 
+export interface VectorPaint extends VectorFootprint {
+  outline: string;
+  evenOdd: boolean;
+}
+
 const operators: Record<string, number> = {
   save: 0, restore: 0, gsave: 0, grestore: 0, translate: 2, scale: 2,
   newpath: 0, moveto: 2, lineto: 2, curveto: 6, closepath: 0, clip: 0,
@@ -30,7 +35,10 @@ const operators: Record<string, number> = {
 const numeric = /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 const headerPattern = /^%!PS-Adobe-3\.0 EPSF-3\.0$/;
 
-export function auditEPS(buffer: ArrayBuffer, onFill?: (shape: VectorFootprint) => void): VectorAudit {
+const nativePathOperators: Record<string, string> = { moveto: "m", lineto: "L", curveto: "C" };
+const point = (n: number) => n.toFixed(5).replace(/\.?0+$/, "").replace(/^-0$/, "0");
+
+export function auditEPS(buffer: ArrayBuffer, onFill?: (shape: VectorPaint) => void): VectorAudit {
   if (buffer.byteLength === 0 || buffer.byteLength >= 10_000_000) throw new Error("An EPS exceeded the 10 MB production limit.");
   const source = new TextDecoder("utf-8", { fatal: true }).decode(buffer);
   if (!/^[\x09\x0A\x0D\x20-\x7E]+$/.test(source)) throw new Error("An EPS contained unsupported binary data.");
@@ -47,6 +55,7 @@ export function auditEPS(buffer: ArrayBuffer, onFill?: (shape: VectorFootprint) 
   let ink: string | null = null;
   let sx = 1, sy = 1, tx = 0, ty = 0;
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  let outline: string[] = [];
   const states: { op: string; sx: number; sy: number; tx: number; ty: number; ink: string | null }[] = [];
   const inks = new Set<string>();
   const paintGroups: { depth: number; used: boolean }[] = [];
@@ -64,13 +73,17 @@ export function auditEPS(buffer: ArrayBuffer, onFill?: (shape: VectorFootprint) 
       throw new Error("An EPS contained an operation outside the editable vector format.");
     }
     const failPath = () => { throw new Error("An EPS contained an incomplete or oversized vector path."); };
-    if (onFill && ["moveto", "curveto", "lineto"].includes(op)) {
+    if (onFill && Object.hasOwn(nativePathOperators, op)) {
+      const coords: string[] = [];
       for (let i = 0; i < parts.length; i += 2) {
-        const x = (Number(parts[i]) * sx + tx) / 1584;
-        const y = 1 - (Number(parts[i + 1]) * sy + ty) / 2232;
-        left = Math.min(left, x); right = Math.max(right, x);
-        top = Math.min(top, y); bottom = Math.max(bottom, y);
+        const x = Number(parts[i]) * sx + tx;
+        const y = Number(parts[i + 1]) * sy + ty;
+        if (!Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 25_000 || Math.abs(y) > 25_000) failPath();
+        coords.push(point(x), point(y));
+        left = Math.min(left, x / 1584); right = Math.max(right, x / 1584);
+        top = Math.min(top, 1 - y / 2232); bottom = Math.max(bottom, 1 - y / 2232);
       }
+      outline.push(coords.join(" ") + " " + nativePathOperators[op]);
     }
     switch (op) {
       case "save":
@@ -101,6 +114,7 @@ export function auditEPS(buffer: ArrayBuffer, onFill?: (shape: VectorFootprint) 
       case "newpath":
         if (path?.open) failPath();
         path = { open: false, rings: 0, length: 0, segments: 0 };
+        outline = [];
         left = top = Infinity;
         right = bottom = -Infinity;
         break;
@@ -117,6 +131,7 @@ export function auditEPS(buffer: ArrayBuffer, onFill?: (shape: VectorFootprint) 
       case "closepath":
         if (!path?.open || !path.segments) return failPath() as never;
         path.open = false; path.segments = 0; path.length++; closes++;
+        if (onFill) outline.push("f");
         break;
       case "clip":
       case "fill":
@@ -129,8 +144,15 @@ export function auditEPS(buffer: ArrayBuffer, onFill?: (shape: VectorFootprint) 
           maxInk = Math.max(maxInk, ink.split(" ").reduce((sum, channel) => sum + Number(channel), 0) * 100);
           const group = paintGroups.at(-1);
           if (group?.depth === graphics) group.used = true;
-          onFill?.({ left, top, right, bottom, rings: path.rings, ink });
-        } else { clips++; }
+          onFill?.({ left, top, right, bottom, rings: path.rings, ink, outline: outline.join("\n"), evenOdd: op === "eofill" });
+        } else {
+          // The tracing runtime places a single, rectangular trim around the artboard.
+          // Keep that print trim in Setup instead of importing it as an editable mask.
+          if (onFill && (clips || fillCount || outline.join("\n") !== "0 2232 m\n1584 2232 L\n1584 0 L\n0 0 L\nf")) {
+            throw new Error("An editable EPS needs an unobstructed artboard or the original rectangular print trim.");
+          }
+          clips++;
+        }
         path = null;
         break;
       case "showpage": page++; break;

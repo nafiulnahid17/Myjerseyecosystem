@@ -309,7 +309,7 @@ function ProductionPage({job, navigate}: {job: Job; navigate: (path:string) => v
 function TechnicalReport({ job, report }: { job: Job; report: Report }) {
   const metrics: [LucideIcon, string, number, number][] = [
     [Spline, "Vector Paths", report.front.paths, report.back.paths],
-    report.illustratorHandoff
+    report.editableEPS
       ? [Layers3, "Design Parts", report.front.designParts ?? 0, report.back.designParts ?? 0]
       : [Layers3, "Color Groups", report.front.groups, report.back.groups],
     [ImageIcon, "Embedded Rasters", report.front.rasters, report.back.rasters]
@@ -325,7 +325,7 @@ function TechnicalReport({ job, report }: { job: Job; report: Report }) {
       <div className="report-spec"><Specs /></div>
       <div className="report-details">
         <div><Clock3 /><span>Total Time<strong>{elapsedTime((job.finishedAt ?? job.now) - (job.startedAt ?? job.createdAt))}</strong></span></div>
-        <div><FileArchive/><span><b>ZIP Contents</b><small>2 EPS files · Technical report · 2 artwork JPGs{report.illustratorHandoff ? " · Illustrator handoff" : ""}</small></span></div>
+        <div><FileArchive/><span><b>ZIP Contents</b><small>2 EPS files · Technical report · 2 artwork JPGs</small></span></div>
       </div>
       <details className="proof-details"><summary>Fidelity and color</summary>
         <p>SSIM {report.front.compare.ssim.toFixed(4)} front · {report.back.compare.ssim.toFixed(4)} back</p>
@@ -334,13 +334,9 @@ function TechnicalReport({ job, report }: { job: Job; report: Report }) {
         <p>{report.cmykProfile} · {report.renderer}</p>
       </details>
       <motion.a className="primary-button" whileTap={{ scale: 0.985 }} href={artifact(job.id, "master.zip")}><Download/>Download Master ZIP</motion.a>
-      {report.illustratorHandoff && <>
-        <a className="download-outline" href={artifact(job.id, "ILLUSTRATOR_HANDOFF.jsx")}><Layers3 />Hand off to Illustrator</a>
-        <details className="proof-details"><summary>Edit design parts in Illustrator</summary>
-          <p>Extract the Master ZIP. In Illustrator, choose File → Scripts → Other Script, then open ILLUSTRATOR_HANDOFF.jsx and select either EPS.</p>
-          <p>Choose a part to select its CMYK groups. Run the same handoff again to select another part.</p>
-        </details>
-      </>}
+      {report.editableEPS && <details className="proof-details"><summary>Edit design parts in Illustrator</summary>
+        <p>Open either EPS with File → Open. Select a group on the artboard or use the named layers to find its design part.</p>
+      </details>}
     </div>
   </section>;
 }

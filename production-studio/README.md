@@ -4,7 +4,7 @@ Production Studio occupies `/production-studio/` inside My Jersey Ecosystem. It 
 
 The Workflow generates two 1,408 × 1,984 artwork images, locks the masters and obtains the vector reconstruction and Ghostscript proof using OpenAI Hosted Shell. The Worker audits each returned EPS, checks the 10 MB limit and publishes the previews, separate EPS files and Master ZIP only after successful preflight.
 
-The Master ZIP includes an Illustrator handoff derived from the verified EPS paths. In desktop Illustrator, use **File → Scripts → Other Script**, choose `ILLUSTRATOR_HANDOFF.jsx` and open either EPS from the ZIP. The handoff creates a CMYK document with selectable groups. Run it again to select all groups belonging to a part, then save the edited document as AI. The EPS files remain the verified print exports.
+The Front and Back EPS downloads include named, unlocked layers and CMYK paths in the documented legacy Illustrator EPS format. In desktop Illustrator, use **File → Open** to select the EPS. The Layers panel exposes the design groups. The same files are included in the Master ZIP.
 
 ## Connect production
 

@@ -1,15 +1,6 @@
-import type { VectorFootprint } from "./eps";
+import type { VectorFootprint, VectorPaint } from "./eps";
 
-export interface IllustratorPanel {
-  file: string;
-  signature: number;
-  bytes: number;
-  parts: string[];
-  groups: number[];
-  assignments: number[];
-}
-
-export type PartLabeler = (shape: VectorFootprint) => string | undefined;
+type PartLabeler = (shape: VectorFootprint, index: number) => string | undefined;
 
 const area = (shape: VectorFootprint) => (shape.right - shape.left) * (shape.bottom - shape.top);
 
@@ -40,23 +31,20 @@ function inferredParts(shapes: VectorFootprint[]): (shape: VectorFootprint) => s
   };
 }
 
-export function makeIllustratorPanel(
-  bytes: Uint8Array, file: string, shapes: VectorFootprint[], labelPart?: PartLabeler,
-): IllustratorPanel {
+function designGroups(shapes: VectorPaint[], labelPart?: PartLabeler) {
   const identify = inferredParts(shapes);
   const parts: string[] = [];
-  const groups: number[] = [];
-  const last = new Map<number, number>();
+  const groups: { label: string; shapes: VectorPaint[] }[] = [];
+  const last = new Map<string, number>();
   const columns = 32;
   const rows = 48;
   const cells = new Int32Array(columns * rows).fill(-1);
   const cell = (n: number, count: number) => Math.max(0, Math.min(count - 1, Math.floor(n * count)));
-  const assignments = shapes.map((shape, index) => {
-    const label = index === 0 ? "Background and shading" : labelPart?.(shape) ?? identify(shape);
+  shapes.forEach((shape, index) => {
+    const label = index === 0 ? "Background and shading" : labelPart?.(shape, index) ?? identify(shape);
     if (!/^[A-Za-z0-9 &()/_-]{1,64}$/.test(label)) throw new Error("Invalid Illustrator part name.");
-    let part = parts.indexOf(label);
-    if (part < 0) { part = parts.length; parts.push(label); }
-    let group = last.get(part) ?? -1;
+    if (!parts.includes(label)) parts.push(label);
+    let group = last.get(label) ?? -1;
     const left = cell(shape.left, columns), right = cell(shape.right, columns);
     const top = cell(shape.top, rows), bottom = cell(shape.bottom, rows);
     // Move a path into an earlier group only if it cannot intersect anything
@@ -67,21 +55,91 @@ export function makeIllustratorPanel(
     }
     if (group < 0 || group < latest) {
       group = groups.length;
-      groups.push(part);
-      last.set(part, group);
+      groups.push({ label, shapes: [] });
+      last.set(label, group);
     }
     for (let y = top; y <= bottom; y++) {
       for (let x = left; x <= right; x++) cells[y * columns + x] = group;
     }
-    return group;
+    groups[group].shapes.push(shape);
   });
-  let signature = 2166136261;
-  for (const byte of bytes) signature = Math.imul(signature ^ byte, 16777619);
-  return { file, signature: signature >>> 0, bytes: bytes.byteLength, parts, groups, assignments };
+  return { parts, groups };
 }
 
-export function illustratorHandoff(template: string, panels: IllustratorPanel[]) {
-  const marker = "/* PRODUCTION_PANELS */";
-  if (!template.includes(marker) || panels.length !== 2) throw new Error("An Illustrator handoff needs both production panels.");
-  return template.replace(marker, JSON.stringify(panels));
+export function writeIllustratorEPS(file: string, shapes: VectorPaint[], printTrim: boolean, labelPart?: PartLabeler) {
+  if (!/^[A-Z0-9_]+\.eps$/.test(file) || !shapes.length) throw new Error("An editable EPS needs audited artwork and a valid file name.");
+  const { parts, groups } = designGroups(shapes, labelPart);
+  // These are the published Illustrator 7 layer and path operators. The local
+  // PostScript definitions let ordinary Level 2 printer interpreters paint them.
+  const body = [`%!PS-Adobe-3.0 EPSF-3.0
+%%Title: ${file}
+%%Creator: My Jersey Production Studio
+%%BoundingBox: 0 0 1584 2232
+%%HiResBoundingBox: 0 0 1584.000000 2232.000000
+%%LanguageLevel: 2
+%%DocumentData: Clean7Bit
+%%DocumentProcessColors: Cyan Magenta Yellow Black
+%%Pages: 1
+%AI5_FileFormat 3.0
+%AI3_ColorUsage: Color
+%AI5_ArtSize: 2232 1584
+%AI5_RulerUnits: 0
+%AI5_NumLayers: ${groups.length}
+%%EndComments
+%%BeginProlog
+save 24 dict begin
+/m /moveto load def
+/L /lineto load def
+/C /curveto load def
+/k /setcmykcolor load def
+/A /pop load def
+/u /gsave load def
+/U /grestore load def
+/Lb { 10 { pop } repeat } bind def
+/Ln /pop load def
+/LB {} bind def
+/compound false def
+/odd false def
+/paint { odd { eofill } { fill } ifelse } bind def
+/XR { 1 eq /odd exch def } bind def
+/f { closepath compound not { paint } if } bind def
+/*u { newpath /compound true def } bind def
+/*U { /compound false def paint } bind def
+%%EndProlog
+%%BeginSetup
+${printTrim ? "0 0 1584 2232 rectclip\n" : ""}%%EndSetup
+%%Page: 1 1
+0 A\n`];
+  const counts = new Map<string, number>();
+  for (const { label, shapes: paths } of groups) {
+    const count = (counts.get(label) ?? 0) + 1;
+    counts.set(label, count);
+    const name = count > 1 ? `${label} (${count})` : label;
+    const escaped = name.replace(/[()\\]/g, "\\$&");
+    body.push(`%AI5_BeginLayer\n1 1 1 1 0 0 11 40 145 128 Lb\n(${escaped}) Ln\nu\n0 A\n`);
+    let previousInk = "";
+    let previousRule: boolean | undefined;
+    for (const path of paths) {
+      if (previousInk !== path.ink) { body.push(path.ink + " k\n"); previousInk = path.ink; }
+      if (previousRule !== path.evenOdd) { body.push((path.evenOdd ? "1" : "0") + " XR\n"); previousRule = path.evenOdd; }
+      if (path.rings > 1) body.push("*u\n");
+      body.push(path.outline, "\n");
+      if (path.rings > 1) body.push("*U\n");
+    }
+    body.push("U\nLB\n%AI5_EndLayer--\n");
+  }
+  body.push("%%PageTrailer\n%%Trailer\nend restore\nshowpage\n%%EOF\n");
+  const full = body.join("");
+  let document = full;
+  let coordinateDigits = 5;
+  // The normal export retains the traced points exactly. On a dense panel,
+  // shorten only the coordinate records to keep the downloadable EPS compact.
+  for (const digits of [3, 2]) {
+    if (document.length < 10_000_000) break;
+    document = full.replace(/^[-+\d. ]+ [mLC]$/gm, line =>
+      line.replace(/-?\d+\.\d+/g, value => String(Number(Number(value).toFixed(digits)))));
+    coordinateDigits = digits;
+  }
+  if (document.length >= 10_000_000) throw new Error("The layered EPS exceeded the 10 MB production limit.");
+  return { bytes: new TextEncoder().encode(document), designParts: parts.length, groups: groups.length, coordinateDigits };
 }

@@ -98,7 +98,7 @@ export class JerseyProduction extends WorkflowEntrypoint<Env, JobParams> {
       const backReport = await step.do("verify-back-eps", recover, () => validatePanel(env, id, finishedContainer, "back", ids, measured.back));
       await done(5, "Verified native CMYK paths, zero embedded raster objects, and both 600 DPI proofs.");
 
-      await start(6, "Preparing both EPS files, the Illustrator handoff, and the Master ZIP.");
+      await start(6, "Building editable layers into both EPS files and preparing the Master ZIP.");
       const report = await step.do("package-outputs", recover, async () => {
         const current = await jobRow(env, id);
         if (!current) throw new ProductionError("The production job is unavailable.");

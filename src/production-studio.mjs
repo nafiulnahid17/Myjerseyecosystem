@@ -154,7 +154,7 @@ async function m(e, t, n, r, i) {
 }
 async function h(e, t, n) {
 	let r = Date.now();
-	await e.DB.batch([e.DB.prepare("INSERT INTO job_events (job_id, step, phase, message, at) VALUES (?, 6, 'complete', ?, ?) ON CONFLICT DO NOTHING").bind(t, "Both EPS files, the Illustrator handoff, and Master ZIP are ready.", r), e.DB.prepare("UPDATE jobs SET status = 'complete', stage = 6, report = ?, updated_at = ?, finished_at = ? WHERE id = ? AND status = 'running'").bind(JSON.stringify(n), r, r, t)]);
+	await e.DB.batch([e.DB.prepare("INSERT INTO job_events (job_id, step, phase, message, at) VALUES (?, 6, 'complete', ?, ?) ON CONFLICT DO NOTHING").bind(t, "Both layered EPS files and the Master ZIP are ready.", r), e.DB.prepare("UPDATE jobs SET status = 'complete', stage = 6, report = ?, updated_at = ?, finished_at = ? WHERE id = ? AND status = 'running'").bind(JSON.stringify(n), r, r, t)]);
 }
 // worker/openai.ts
 var g = "https://api.openai.com/v1", _ = "gpt-6.2-sol", v = "gpt-image-2.6-flare", y = (e) => e + "-master.png", b = class extends Error {};
@@ -849,48 +849,52 @@ var Re = {
 	fill: 0,
 	eofill: 0,
 	showpage: 0
-}, ze = /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)$/, Be = /^%!PS-Adobe-3\.0 EPSF-3\.0$/;
-function Ve(e, t) {
+}, ze = /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)$/, Be = /^%!PS-Adobe-3\.0 EPSF-3\.0$/, Ve = {
+	moveto: "m",
+	lineto: "L",
+	curveto: "C"
+}, He = (e) => e.toFixed(5).replace(/\.?0+$/, "").replace(/^-0$/, "0");
+function Ue(e, t) {
 	if (e.byteLength === 0 || e.byteLength >= 1e7) throw Error("An EPS exceeded the 10 MB production limit.");
 	let n = new TextDecoder("utf-8", { fatal: !0 }).decode(e);
 	if (!/^[\x09\x0A\x0D\x20-\x7E]+$/.test(n)) throw Error("An EPS contained unsupported binary data.");
 	let r = n.split("\n");
 	if (!Be.test(r[0]?.trim() ?? "") || !r.includes("%%BoundingBox: 0 0 1584 2232") || !r.includes("%%HiResBoundingBox: 0 0 1584.000000 2232.000000") || !r.includes("%%LanguageLevel: 2") || !r.includes("%%DocumentProcessColors: Cyan Magenta Yellow Black") || !r.includes("%%Pages: 1") || !r.includes("%%EOF")) throw Error("An EPS did not match the 22 × 31 in Level 2 CMYK contract.");
-	let i = 0, a = 0, o = 0, s = 0, c = 0, l = 0, u = 0, d = 0, f = 0, p = 0, m = 0, h = 0, g = null, _ = null, v = 1, y = 1, b = 0, x = 0, S = 1e400, C = 1e400, w = -1e400, T = -1e400, E = [], D = /* @__PURE__ */ new Set(), O = [];
+	let i = 0, a = 0, o = 0, s = 0, c = 0, l = 0, u = 0, d = 0, f = 0, p = 0, m = 0, h = 0, g = null, _ = null, v = 1, y = 1, b = 0, x = 0, S = 1e400, C = 1e400, w = -1e400, T = -1e400, E = [], D = [], O = /* @__PURE__ */ new Set(), k = [];
 	for (let e of r) {
 		let n = e.trim();
 		if (!n) continue;
 		if (n.startsWith("%")) {
-			n.startsWith("%%Group: ") && O.push({
+			n.startsWith("%%Group: ") && k.push({
 				depth: o + 1,
 				used: !1
 			});
 			continue;
 		}
-		let r = n.split(/\s+/), k = r.pop() ?? "";
-		if (!Object.hasOwn(Re, k) || r.length !== Re[k] || r.some((e) => !ze.test(e) || !Number.isFinite(Number(e)) || Math.abs(Number(e)) > 25e3)) throw Error("An EPS contained an operation outside the editable vector format.");
-		let A = () => {
+		let r = n.split(/\s+/), A = r.pop() ?? "";
+		if (!Object.hasOwn(Re, A) || r.length !== Re[A] || r.some((e) => !ze.test(e) || !Number.isFinite(Number(e)) || Math.abs(Number(e)) > 25e3)) throw Error("An EPS contained an operation outside the editable vector format.");
+		let j = () => {
 			throw Error("An EPS contained an incomplete or oversized vector path.");
 		};
-		if (t && [
-			"moveto",
-			"curveto",
-			"lineto"
-		].includes(k)) for (let e = 0; e < r.length; e += 2) {
-			let t = (Number(r[e]) * v + b) / 1584, n = 1 - (Number(r[e + 1]) * y + x) / 2232;
-			S = Math.min(S, t), w = Math.max(w, t), C = Math.min(C, n), T = Math.max(T, n);
+		if (t && Object.hasOwn(Ve, A)) {
+			let e = [];
+			for (let t = 0; t < r.length; t += 2) {
+				let n = Number(r[t]) * v + b, i = Number(r[t + 1]) * y + x;
+				(!Number.isFinite(n) || !Number.isFinite(i) || Math.abs(n) > 25e3 || Math.abs(i) > 25e3) && j(), e.push(He(n), He(i)), S = Math.min(S, n / 1584), w = Math.max(w, n / 1584), C = Math.min(C, 1 - i / 2232), T = Math.max(T, 1 - i / 2232);
+			}
+			E.push(e.join(" ") + " " + Ve[A]);
 		}
-		switch (k) {
+		switch (A) {
 			case "save":
 			case "gsave":
-				E.push({
-					op: k,
+				D.push({
+					op: A,
 					sx: v,
 					sy: y,
 					tx: b,
 					ty: x,
 					ink: _
-				}), k === "save" ? a++ : o++;
+				}), A === "save" ? a++ : o++;
 				break;
 			case "scale":
 				v *= Number(r[0]), y *= Number(r[1]);
@@ -900,9 +904,9 @@ function Ve(e, t) {
 				break;
 			case "restore":
 			case "grestore":
-				k === "grestore" ? (O.at(-1)?.depth === o && O.pop()?.used && d++, o--) : a--;
-				let e = E.pop();
-				if (e?.op !== (k === "restore" ? "save" : "gsave")) throw Error("An EPS had an invalid graphics state.");
+				A === "grestore" ? (k.at(-1)?.depth === o && k.pop()?.used && d++, o--) : a--;
+				let e = D.pop();
+				if (e?.op !== (A === "restore" ? "save" : "gsave")) throw Error("An EPS had an invalid graphics state.");
 				({sx: v, sy: y, tx: b, ty: x, ink: _} = e);
 				break;
 			case "setcmykcolor":
@@ -910,57 +914,62 @@ function Ve(e, t) {
 				_ = r.map(Number).join(" ");
 				break;
 			case "newpath":
-				g?.open && A(), g = {
+				g?.open && j(), g = {
 					open: !1,
 					rings: 0,
 					length: 0,
 					segments: 0
-				}, S = C = 1e400, w = T = -1e400;
+				}, E = [], S = C = 1e400, w = T = -1e400;
 				break;
 			case "moveto":
-				if (!g || g.open) return A();
+				if (!g || g.open) return j();
 				g.open = !0, g.rings++, g.length++;
 				break;
 			case "curveto":
 			case "lineto":
-				if (!g?.open) return A();
-				g.segments++, g.length++, k === "curveto" ? c++ : l++;
+				if (!g?.open) return j();
+				g.segments++, g.length++, A === "curveto" ? c++ : l++;
 				break;
 			case "closepath":
-				if (!g?.open || !g.segments) return A();
-				g.open = !1, g.segments = 0, g.length++, p++;
+				if (!g?.open || !g.segments) return j();
+				g.open = !1, g.segments = 0, g.length++, p++, t && E.push("f");
 				break;
 			case "clip":
 			case "fill":
 			case "eofill":
-				if (!g || g.open || !g.rings || g.length > 1500) return A();
-				if (k !== "clip") {
+				if (!g || g.open || !g.rings || g.length > 1500) return j();
+				if (A !== "clip") {
 					if (!_) throw Error("An EPS contained a fill without a native CMYK color.");
-					s++, u += g.rings, D.add(_), g.rings > 1 && f++, h = Math.max(h, _.split(" ").reduce((e, t) => e + Number(t), 0) * 100);
-					let e = O.at(-1);
+					s++, u += g.rings, O.add(_), g.rings > 1 && f++, h = Math.max(h, _.split(" ").reduce((e, t) => e + Number(t), 0) * 100);
+					let e = k.at(-1);
 					e?.depth === o && (e.used = !0), t?.({
 						left: S,
 						top: C,
 						right: w,
 						bottom: T,
 						rings: g.rings,
-						ink: _
+						ink: _,
+						outline: E.join("\n"),
+						evenOdd: A === "eofill"
 					});
-				} else m++;
+				} else {
+					if (t && (m || s || E.join("\n") !== "0 2232 m\n1584 2232 L\n1584 0 L\n0 0 L\nf")) throw Error("An editable EPS needs an unobstructed artboard or the original rectangular print trim.");
+					m++;
+				}
 				g = null;
 				break;
 			case "showpage": i++;
 		}
 		if (a < 0 || o < 0 || a > 3 || o > 12) throw Error("An EPS had an invalid graphics state.");
 	}
-	if (i !== 1 || a !== 0 || o !== 0 || O.length || g?.open || s < 1) throw Error("An EPS did not contain valid filled artwork.");
+	if (i !== 1 || a !== 0 || o !== 0 || k.length || g?.open || s < 1) throw Error("An EPS did not contain valid filled artwork.");
 	return {
 		bytes: e.byteLength,
 		paths: s,
 		subpaths: u,
 		curves: c,
 		lines: l,
-		cmykColors: D.size,
+		cmykColors: O.size,
 		groups: d,
 		rasters: 0,
 		compounds: f,
@@ -971,78 +980,134 @@ function Ve(e, t) {
 }
 // worker/designer.ts
 var X = (e) => (e.right - e.left) * (e.bottom - e.top);
-function He(e, t) {
+function We(e, t) {
 	return Math.max(0, Math.min(e.right, t.right) - Math.max(e.left, t.left)) * Math.max(0, Math.min(e.bottom, t.bottom) - Math.max(e.top, t.top));
 }
-var Ue = (e) => X(e) > .43 || e.right - e.left > .91 && e.bottom - e.top > .04;
-function We(e) {
-	let t = e.filter((e) => !Ue(e) && e.rings <= 8 && X(e) > .013 && e.right - e.left > .055 && e.bottom - e.top > .035).sort((e, t) => X(t) - X(e)), n = [];
-	for (let e of t) if (n.every((t) => He(e, t) < X(e) * .57) && n.push(e), n.length === 8) break;
+var Ge = (e) => X(e) > .43 || e.right - e.left > .91 && e.bottom - e.top > .04;
+function Ke(e) {
+	let t = e.filter((e) => !Ge(e) && e.rings <= 8 && X(e) > .013 && e.right - e.left > .055 && e.bottom - e.top > .035).sort((e, t) => X(t) - X(e)), n = [];
+	for (let e of t) if (n.every((t) => We(e, t) < X(e) * .57) && n.push(e), n.length === 8) break;
 	return n.sort((e, t) => e.top - t.top || e.left - t.left), (e) => {
-		if (Ue(e)) return "Background and shading";
-		let t = X(e), r = n.findIndex((n) => t > 0 && He(e, n) >= t * .86);
+		if (Ge(e)) return "Background and shading";
+		let t = X(e), r = n.findIndex((n) => t > 0 && We(e, n) >= t * .86);
 		return r >= 0 ? `Graphic ${r + 1}` : e.rings > 3 || t < 12e-5 ? "Pattern and fine detail" : "Other shapes and accents";
 	};
 }
-function Ge(e, t, n, r) {
-	let i = We(n), a = [], o = [], s = /* @__PURE__ */ new Map(), c = (/* @__PURE__ */ new Int32Array(1536)).fill(-1), l = (e, t) => Math.max(0, Math.min(t - 1, Math.floor(e * t))), u = n.map((e, t) => {
-		let n = t === 0 ? "Background and shading" : r?.(e) ?? i(e);
-		if (!/^[A-Za-z0-9 &()/_-]{1,64}$/.test(n)) throw Error("Invalid Illustrator part name.");
-		let u = a.indexOf(n);
-		u < 0 && (u = a.length, a.push(n));
-		let d = s.get(u) ?? -1, f = l(e.left, 32), p = l(e.right, 32), m = l(e.top, 48), h = l(e.bottom, 48), g = -1;
-		for (let e = m; e <= h; e++) for (let t = f; t <= p; t++) g = Math.max(g, c[e * 32 + t]);
-		(d < 0 || d < g) && (d = o.length, o.push(u), s.set(u, d));
-		for (let e = m; e <= h; e++) for (let t = f; t <= p; t++) c[e * 32 + t] = d;
-		return d;
-	}), d = 0x811c9dc5;
-	for (let t of e) d = Math.imul(d ^ t, 16777619);
-	return {
-		file: t,
-		signature: d >>> 0,
-		bytes: e.byteLength,
-		parts: a,
-		groups: o,
-		assignments: u
+function qe(e, t) {
+	let n = Ke(e), r = [], i = [], a = /* @__PURE__ */ new Map(), o = (/* @__PURE__ */ new Int32Array(1536)).fill(-1), s = (e, t) => Math.max(0, Math.min(t - 1, Math.floor(e * t)));
+	return e.forEach((e, c) => {
+		let l = c === 0 ? "Background and shading" : t?.(e, c) ?? n(e);
+		if (!/^[A-Za-z0-9 &()/_-]{1,64}$/.test(l)) throw Error("Invalid Illustrator part name.");
+		r.includes(l) || r.push(l);
+		let u = a.get(l) ?? -1, d = s(e.left, 32), f = s(e.right, 32), p = s(e.top, 48), m = s(e.bottom, 48), h = -1;
+		for (let e = p; e <= m; e++) for (let t = d; t <= f; t++) h = Math.max(h, o[e * 32 + t]);
+		(u < 0 || u < h) && (u = i.length, i.push({
+			label: l,
+			shapes: []
+		}), a.set(l, u));
+		for (let e = p; e <= m; e++) for (let t = d; t <= f; t++) o[e * 32 + t] = u;
+		i[u].shapes.push(e);
+	}), {
+		parts: r,
+		groups: i
 	};
 }
-function Ke(e, t) {
-	let n = "/* PRODUCTION_PANELS */";
-	if (!e.includes(n) || t.length !== 2) throw Error("An Illustrator handoff needs both production panels.");
-	return e.replace(n, JSON.stringify(t));
+function Je(e, t, n, r) {
+	if (!/^[A-Z0-9_]+\.eps$/.test(e) || !t.length) throw Error("An editable EPS needs audited artwork and a valid file name.");
+	let { parts: i, groups: a } = qe(t, r), o = [`%!PS-Adobe-3.0 EPSF-3.0
+%%Title: ${e}
+%%Creator: My Jersey Production Studio
+%%BoundingBox: 0 0 1584 2232
+%%HiResBoundingBox: 0 0 1584.000000 2232.000000
+%%LanguageLevel: 2
+%%DocumentData: Clean7Bit
+%%DocumentProcessColors: Cyan Magenta Yellow Black
+%%Pages: 1
+%AI5_FileFormat 3.0
+%AI3_ColorUsage: Color
+%AI5_ArtSize: 2232 1584
+%AI5_RulerUnits: 0
+%AI5_NumLayers: ${a.length}
+%%EndComments
+%%BeginProlog
+save 24 dict begin
+/m /moveto load def
+/L /lineto load def
+/C /curveto load def
+/k /setcmykcolor load def
+/A /pop load def
+/u /gsave load def
+/U /grestore load def
+/Lb { 10 { pop } repeat } bind def
+/Ln /pop load def
+/LB {} bind def
+/compound false def
+/odd false def
+/paint { odd { eofill } { fill } ifelse } bind def
+/XR { 1 eq /odd exch def } bind def
+/f { closepath compound not { paint } if } bind def
+/*u { newpath /compound true def } bind def
+/*U { /compound false def paint } bind def
+%%EndProlog
+%%BeginSetup
+${n ? "0 0 1584 2232 rectclip\n" : ""}%%EndSetup
+%%Page: 1 1
+0 A\n`], s = /* @__PURE__ */ new Map();
+	for (let { label: e, shapes: t } of a) {
+		let n = (s.get(e) ?? 0) + 1;
+		s.set(e, n);
+		let r = (n > 1 ? `${e} (${n})` : e).replace(/[()\\]/g, "\\$&");
+		o.push(`%AI5_BeginLayer\n1 1 1 1 0 0 11 40 145 128 Lb\n(${r}) Ln\nu\n0 A\n`);
+		let i = "", a;
+		for (let e of t) i !== e.ink && (o.push(e.ink + " k\n"), i = e.ink), a !== e.evenOdd && (o.push((e.evenOdd ? "1" : "0") + " XR\n"), a = e.evenOdd), e.rings > 1 && o.push("*u\n"), o.push(e.outline, "\n"), e.rings > 1 && o.push("*U\n");
+		o.push("U\nLB\n%AI5_EndLayer--\n");
+	}
+	o.push("%%PageTrailer\n%%Trailer\nend restore\nshowpage\n%%EOF\n");
+	let c = o.join(""), l = c, u = 5;
+	for (let e of [3, 2]) {
+		if (l.length < 1e7) break;
+		l = c.replace(/^[-+\d. ]+ [mLC]$/gm, (t) => t.replace(/-?\d+\.\d+/g, (t) => String(Number(Number(t).toFixed(e))))), u = e;
+	}
+	if (l.length >= 1e7) throw Error("The layered EPS exceeded the 10 MB production limit.");
+	return {
+		bytes: new TextEncoder().encode(l),
+		designParts: i.length,
+		groups: a.length,
+		coordinateDigits: u
+	};
 }
-// worker/illustrator.jsx?raw
-var qe = "#target illustrator\n\n(function () {\n    var panels = /* PRODUCTION_PANELS */;\n    var prefix = \"My Jersey design part: \";\n    var width = 1584, height = 2232;\n\n    function signature(source) {\n        var hash = 2166136261;\n        for (var i = 0; i < source.length; i++) {\n            hash ^= source.charCodeAt(i);\n            hash += (hash << 1) + (hash << 4) + (hash << 7) + (hash << 8) + (hash << 24);\n        }\n        return hash >>> 0;\n    }\n\n    function loadEPS() {\n        var file = File.openDialog(\"Choose a Front or Back EPS from this Master ZIP\");\n        if (!file) return null;\n        if (file.length <= 0 || file.length >= 10000000) throw new Error(\"Choose an EPS from this production package.\");\n        file.encoding = \"BINARY\";\n        if (!file.open(\"r\")) throw new Error(\"The EPS could not be opened.\");\n        var source;\n        try { source = file.read(); } finally { file.close(); }\n        var digest = signature(source);\n        for (var i = 0; i < panels.length; i++) {\n            if (panels[i].bytes === source.length && panels[i].signature === digest) {\n                return { source: source, plan: panels[i] };\n            }\n        }\n        throw new Error(\"This EPS belongs to a different job. Choose an EPS supplied with this handoff.\");\n    }\n\n    function drawRing(parent, points, color, evenodd) {\n        var first = points[0], last = points[points.length - 1];\n        if (points.length > 2 && first[0] === last[0] && first[1] === last[1]) {\n            first[2] = last[2]; first[3] = last[3];\n            points.pop();\n        }\n        var path = parent.pathItems.add(), anchors = [], i;\n        for (i = 0; i < points.length; i++) anchors.push([points[i][0], points[i][1]]);\n        path.setEntirePath(anchors);\n        for (i = 0; i < points.length; i++) {\n            var p = points[i], point = path.pathPoints[i];\n            if (p[2] !== p[0] || p[3] !== p[1]) point.leftDirection = [p[2], p[3]];\n            if (p[4] !== p[0] || p[5] !== p[1]) point.rightDirection = [p[4], p[5]];\n        }\n        path.closed = true;\n        path.stroked = false;\n        path.filled = true;\n        path.evenodd = evenodd;\n        path.fillColor = color;\n        return path;\n    }\n\n    function drawFill(group, rings, ink, evenodd) {\n        var color = new CMYKColor();\n        color.cyan = ink[0] * 100; color.magenta = ink[1] * 100;\n        color.yellow = ink[2] * 100; color.black = ink[3] * 100;\n        if (rings.length === 1) {\n            drawRing(group, rings[0], color, evenodd).zOrder(ZOrderMethod.BRINGTOFRONT);\n        } else {\n            var compound = group.compoundPathItems.add();\n            for (var i = 0; i < rings.length; i++) drawRing(compound, rings[i], color, evenodd);\n            compound.zOrder(ZOrderMethod.BRINGTOFRONT);\n        }\n    }\n\n    function isArtboard(rings, left, bottom) {\n        if (rings.length !== 1 || rings[0].length !== 4) return false;\n        var seen = {}, points = rings[0];\n        for (var i = 0; i < points.length; i++) {\n            var p = points[i], next = points[(i + 1) % points.length];\n            var x = p[0] - left, y = p[1] - bottom;\n            if ((x !== 0 && x !== width) || (y !== 0 && y !== height) ||\n                    p[2] !== p[0] || p[3] !== p[1] || p[4] !== p[0] || p[5] !== p[1] ||\n                    (p[0] !== next[0] && p[1] !== next[1])) return false;\n            seen[x + \",\" + y] = true;\n        }\n        return seen[\"0,0\"] && seen[width + \",0\"] && seen[\"0,\" + height] && seen[width + \",\" + height];\n    }\n\n    function importPanel(input) {\n        var doc = app.documents.add(DocumentColorSpace.CMYK, width, height);\n        try {\n            var artboard = doc.artboards[0].artboardRect, left = artboard[0], bottom = artboard[3];\n            var layer = doc.layers[0];\n            layer.name = \"My Jersey body artwork\";\n            var plan = input.plan, containers = [], counts = [], i;\n            for (i = 0; i < plan.groups.length; i++) {\n                var part = plan.groups[i], group = layer.groupItems.add();\n                counts[part] = (counts[part] || 0) + 1;\n                group.name = plan.parts[part] + (counts[part] > 1 ? \" (\" + counts[part] + \")\" : \"\");\n                group.note = prefix + plan.parts[part];\n                group.zOrder(ZOrderMethod.BRINGTOFRONT);\n                containers.push(group);\n            }\n            var lines = input.source.split(/\\r?\\n/), sx = 1, sy = 1, tx = left, ty = bottom;\n            var states = [], rings = [], ring, ink, filled = 0;\n            for (i = 0; i < lines.length; i++) {\n                var line = lines[i].replace(/^\\s+|\\s+$/g, \"\");\n                if (!line || line.charAt(0) === \"%\") continue;\n                var terms = line.split(/\\s+/), op = terms.pop();\n                switch (op) {\n                case \"save\": case \"gsave\": states.push([sx, sy, tx, ty, ink]); break;\n                case \"restore\": case \"grestore\":\n                    var state = states.pop();\n                    sx = state[0]; sy = state[1]; tx = state[2]; ty = state[3]; ink = state[4];\n                    break;\n                case \"translate\": tx += Number(terms[0]) * sx; ty += Number(terms[1]) * sy; break;\n                case \"scale\": sx *= Number(terms[0]); sy *= Number(terms[1]); break;\n                case \"newpath\": rings = []; break;\n                case \"setcmykcolor\": ink = [Number(terms[0]), Number(terms[1]), Number(terms[2]), Number(terms[3])]; break;\n                case \"moveto\": case \"lineto\": case \"curveto\":\n                    var index = terms.length - 2;\n                    var x = Number(terms[index]) * sx + tx, y = Number(terms[index + 1]) * sy + ty;\n                    var node = [x, y, x, y, x, y];\n                    if (op === \"moveto\") { ring = []; rings.push(ring); }\n                    if (op === \"curveto\") {\n                        var previous = ring[ring.length - 1];\n                        previous[4] = Number(terms[0]) * sx + tx; previous[5] = Number(terms[1]) * sy + ty;\n                        node[2] = Number(terms[2]) * sx + tx; node[3] = Number(terms[3]) * sy + ty;\n                    }\n                    ring.push(node);\n                    break;\n                case \"closepath\": case \"showpage\": break;\n                case \"clip\":\n                    if (!isArtboard(rings, left, bottom)) throw new Error(\"The selected EPS contains an unsupported clipping path.\");\n                    rings = [];\n                    break;\n                case \"fill\": case \"eofill\":\n                    if (filled >= plan.assignments.length) throw new Error(\"The design part data does not match the EPS.\");\n                    drawFill(containers[plan.assignments[filled++]], rings, ink, op === \"eofill\");\n                    rings = [];\n                    break;\n                default: throw new Error(\"An unsupported EPS drawing command was found.\");\n                }\n            }\n            if (filled !== plan.assignments.length) throw new Error(\"The design part data does not match the EPS.\");\n            return doc;\n        } catch (error) {\n            doc.close(SaveOptions.DONOTSAVECHANGES);\n            throw error;\n        }\n    }\n\n    function selectPart(doc) {\n        var groups = doc.groupItems, items = {}, names = [], index;\n        for (index = 0; index < groups.length; index++) {\n            var group = groups[index], note = group.note;\n            if (!note || note.indexOf(prefix) !== 0) continue;\n            var label = note.substring(prefix.length);\n            if (!items[\"_\" + label]) { names.push(label); items[\"_\" + label] = []; }\n            items[\"_\" + label].push(group);\n        }\n        if (!names.length) return \"open\";\n        names.sort();\n        var dialog = new Window(\"dialog\", \"My Jersey design parts\");\n        dialog.add(\"statictext\", undefined, \"Select every group belonging to one design part.\");\n        var menu = dialog.add(\"dropdownlist\", undefined, names);\n        menu.selection = 0;\n        var buttons = dialog.add(\"group\");\n        buttons.add(\"button\", undefined, \"Select\", { name: \"ok\" });\n        buttons.add(\"button\", undefined, \"Close\", { name: \"cancel\" });\n        buttons.add(\"button\", undefined, \"Open another EPS\").onClick = function () { dialog.close(3); };\n        var action = dialog.show();\n        if (action === 3) return \"open\";\n        if (action === 1) {\n            var active = items[\"_\" + menu.selection.text];\n            doc.selection = null;\n            for (index = 0; index < active.length; index++) active[index].selected = true;\n        }\n        return \"done\";\n    }\n\n    var coordinates = app.coordinateSystem;\n    try {\n        if (app.documents.length && selectPart(app.activeDocument) !== \"open\") return;\n        var panel = loadEPS();\n        if (!panel) return;\n        app.coordinateSystem = CoordinateSystem.DOCUMENTCOORDINATESYSTEM;\n        var imported = importPanel(panel);\n        app.redraw();\n        selectPart(imported);\n    } catch (error) {\n        alert(\"My Jersey Illustrator handoff\\n\\n\" + error.message);\n    } finally {\n        app.coordinateSystem = coordinates;\n    }\n}());\n", Je = ["front", "back"], Ye = (e) => e.toUpperCase() + "_BODY.eps", Z = (e, t, n) => typeof e == "number" && Number.isFinite(e) && e >= t && e <= n, Xe = /^[0-9a-f]{64}$/;
-function Ze(e, t) {
+// worker/reports.ts
+var Ye = ["front", "back"], Xe = (e) => e.toUpperCase() + "_BODY.eps", Ze = (e) => "editable-" + e, Z = (e, t, n) => typeof e == "number" && Number.isFinite(e) && e >= t && e <= n, Qe = /^[0-9a-f]{64}$/;
+function $e(e, t) {
 	if (!e || e.masterSha256 !== t || ![
 		e.epsSha256,
 		e.previewSha256,
 		e.artworkSha256
-	].every((e) => Xe.test(e))) return !1;
+	].every((e) => Qe.test(e))) return !1;
 	let { compare: n, proof: r } = e;
 	return r?.length === 2 && r[0] === 13200 && r[1] === 18600 && !!n && Z(n.ssim, -1, 1) && Z(n.meanDeltaE, 0, 140) && Z(n.p95DeltaE, 0, 140) && Z(n.mae, 0, 255) && Z(n.rmse, 0, 255) && Z(e.inkCoverage, 0, 400) && Number.isInteger(e.filledPaths);
 }
-async function Qe(e, t, n) {
-	let r = await I(e, t, ["validation.json", ...Je.flatMap((e) => [
-		Ye(e),
+async function et(e, t, n) {
+	let r = await I(e, t, ["validation.json", ...Ye.flatMap((e) => [
+		Xe(e),
 		e + "-proof.jpg",
 		e + "-artwork.jpg"
 	])]), i = await L(e, t, r["validation.json"], 65536), a = JSON.parse(new TextDecoder().decode(i));
-	if (a.proofDpi !== 600 || !/^Ghostscript \d+\.\d+(?:\.\d+)?$/.test(a.renderer) || a.cmykProfile !== "FOGRA39L Coated" || !Je.every((e) => Ze(a[e], n[e]))) throw new b("Production evidence did not match the locked artwork or 600 DPI proof.");
+	if (a.proofDpi !== 600 || !/^Ghostscript \d+\.\d+(?:\.\d+)?$/.test(a.renderer) || a.cmykProfile !== "FOGRA39L Coated" || !Ye.every((e) => $e(a[e], n[e]))) throw new b("Production evidence did not match the locked artwork or 600 DPI proof.");
 	return {
 		measured: a,
 		ids: r
 	};
 }
-async function $e(e, t) {
+async function tt(e, t) {
 	if (await u(e) !== t) throw new b("A production artifact failed its integrity check.");
 }
-async function et(e, n, r, i, a, o) {
-	let s = Ye(i), l = await L(e, r, a[s], 9999999);
-	await $e(l, o.epsSha256);
+async function nt(e, n, r, i, a, o) {
+	let s = Xe(i), l = await L(e, r, a[s], 9999999);
+	await tt(l, o.epsSha256);
 	let u;
 	try {
-		u = Ve(l);
+		u = Ue(l);
 	} catch (e) {
 		throw new b(e instanceof Error ? e.message : "An EPS did not pass the vector preflight.");
 	}
@@ -1050,7 +1115,7 @@ async function et(e, n, r, i, a, o) {
 	await e.BUCKET.put(t(n) + s, l, { httpMetadata: { contentType: "application/postscript" } });
 	for (let [s, l] of [["-proof.jpg", o.previewSha256], ["-artwork.jpg", o.artworkSha256]]) {
 		let o = i + s, u = await L(e, r, a[o], 8e6);
-		await $e(u, l);
+		await tt(u, l);
 		let d = c(new Uint8Array(u));
 		if (!(s === "-artwork.jpg" ? d?.width === 1408 && d?.height === 1984 : d?.width === 900 && d?.height === 1268) || d?.type !== "image/jpeg") throw new b("A downloaded preview did not match the verified artwork dimensions.");
 		await e.BUCKET.put(t(n) + o, u, { httpMetadata: { contentType: "image/jpeg" } });
@@ -1061,89 +1126,89 @@ async function et(e, n, r, i, a, o) {
 		proof: o.proof
 	};
 }
-function tt(e, t, n, r) {
-	let i = Je.map((e) => {
-		let r = t[e], i = n[e];
+function rt(e, t, n, r, i) {
+	let a = Ye.map((e) => {
+		let i = t[e], a = n[e];
 		return [
-			Ye(e),
-			"  File bytes: " + r.bytes,
+			Xe(e),
+			"  File bytes: " + i.bytes,
 			"  Physical size: 22 x 31 in (558.8 x 787.4 mm)",
 			"  BoundingBox: 0 0 1584 2232 pt",
 			"  HiResBoundingBox: 0 0 1584.000000 2232.000000 pt",
 			"  Format: EPSF 3.0, PostScript Level 2",
 			"  Color: native process Cyan, Magenta, Yellow, Black",
-			"  Colors: " + r.cmykColors,
-			"  Filled paths and editable objects: " + r.paths,
-			"  Selectable design parts in Illustrator handoff: " + r.designParts,
-			"  Total subpaths: " + r.subpaths,
-			"  Compound fills: " + r.compounds,
-			"  Cubic commands: " + r.curves,
-			"  Straight-line commands: " + r.lines,
-			"  Explicit closepath commands: " + r.closes,
-			"  Geometry segments (line + cubic + close): " + (r.lines + r.curves + r.closes),
-			"  Clipping operations: " + r.clips,
+			"  Colors: " + i.cmykColors,
+			"  Filled paths and editable objects: " + i.paths,
+			"  Design part labels / unlocked EPS layers: " + i.designParts + " / " + i.groups,
+			"  Coordinate precision in points (decimal digits): " + i.coordinateDigits,
+			"  Total subpaths: " + i.subpaths,
+			"  Compound fills: " + i.compounds,
+			"  Cubic commands: " + i.curves,
+			"  Straight-line commands: " + i.lines,
+			"  Explicit closepath commands: " + i.closes,
+			"  Geometry segments (line + cubic + close): " + (i.lines + i.curves + i.closes),
+			"  Clipping operations: " + i.clips,
 			"  Tone representation: colored vector fills",
-			"  Embedded raster objects: " + r.rasters,
+			"  Embedded raster objects: " + i.rasters,
 			"  Resolution independence: verified native paths",
-			"  Total area coverage: " + r.maxInk.toFixed(2) + "%",
-			"  600 DPI rendering verified: " + r.proof.join(" x ") + " px",
-			"  Luminance SSIM: " + r.compare.ssim,
-			"  Delta E 2000 (mean / 95th percentile): " + r.compare.meanDeltaE + " / " + r.compare.p95DeltaE,
-			"  RGB MAE / RMSE (0-255): " + i.compare.mae + " / " + i.compare.rmse,
-			"  Approved master SHA-256: " + i.masterSha256,
-			"  EPS SHA-256: " + i.epsSha256
+			"  Total area coverage: " + i.maxInk.toFixed(2) + "%",
+			"  600 DPI trace proof: " + i.proof.join(" x ") + " px",
+			"  Luminance SSIM: " + i.compare.ssim,
+			"  Delta E 2000 (mean / 95th percentile): " + i.compare.meanDeltaE + " / " + i.compare.p95DeltaE,
+			"  RGB MAE / RMSE (0-255): " + a.compare.mae + " / " + a.compare.rmse,
+			"  Approved master SHA-256: " + a.masterSha256,
+			"  Verified trace SHA-256: " + a.epsSha256,
+			"  Downloaded layered EPS SHA-256: " + r[e]
 		].join("\n");
 	});
 	return [
 		"MY JERSEY  |  TECHNICAL REPORT",
 		"Run " + e.id,
-		"Stage durations are recorded by the production workspace. Time to packaging: " + ((r - (e.started_at ?? e.created_at)) / 1e3).toFixed(1) + " seconds.",
+		"Stage durations are recorded by the production workspace. Time to packaging: " + ((i - (e.started_at ?? e.created_at)) / 1e3).toFixed(1) + " seconds.",
 		"Master color: " + n.sourceProfile,
 		"Conversion: LittleCMS, media-relative colorimetric with black point compensation and profile-space color refinement.",
 		"CMYK profile for this preflight: " + n.cmykProfile,
 		"Rendering: " + n.renderer,
 		"",
-		...i.flatMap((e) => [e, ""]),
+		...a.flatMap((e) => [e, ""]),
 		"Color checks compare each rendered EPS with its own canonical RGB artwork. RGB colors outside the CMYK gamut and very fine tonal transitions can differ.",
-		"To edit whole design parts, extract this ZIP and run ILLUSTRATOR_HANDOFF.jsx from Illustrator's File > Scripts > Other Script menu. Choose the corresponding EPS.",
-		"The handoff builds unlocked, named design groups with native CMYK paths. Run it again to select a whole part across multiple groups. Save the result as an AI file.",
-		"The part assignments use geometry bounds. Check the selection against your design before moving it.",
-		"The preflight verifies the EPS vector geometry and its 600 DPI render. Direct Illustrator and printer-specific checks are separate.",
+		"Open either EPS with File > Open in Illustrator. The files contain named, unlocked layers and native CMYK vector groups.",
+		"Layers use the documented legacy Illustrator EPS format. A part can occupy multiple layers where artworks overlap in the paint order.",
+		"The 600 DPI trace preflight measures the same CMYK contours. Reordering is limited to paths whose bounds cannot intersect.",
 		""
 	].join("\n");
 }
-async function nt(e, n, r, i, a) {
-	let o = {}, s = [], c = {
+async function it(e, n, r, i, a) {
+	let o = {}, s = {
 		front: { ...i },
 		back: { ...a }
-	};
-	for (let i of Je) for (let a of [Ye(i), i + "-artwork.jpg"]) {
-		let l = await e.BUCKET.get(t(n.id) + a);
-		if (!l) throw new b("A validated production file is unavailable for packaging.");
-		let u = await l.arrayBuffer(), d = a.endsWith(".jpg");
-		if (!d) {
-			await $e(u, r[i].epsSha256);
-			let e = [];
-			Ve(u, (t) => e.push(t));
-			let t = Ge(new Uint8Array(u), a, e);
-			c[i].designParts = t.parts.length, s.push(t);
+	}, c = {
+		front: "",
+		back: ""
+	}, l = t(n.id);
+	for (let i of Ye) for (let a of [Xe(i), i + "-artwork.jpg"]) {
+		let d = await e.BUCKET.get(t(n.id) + a);
+		if (!d) throw new b("A validated production file is unavailable for packaging.");
+		let f = await d.arrayBuffer();
+		if (a.endsWith(".jpg")) o[i.toUpperCase() + "_ARTWORK.jpg"] = [new Uint8Array(f), { level: 0 }];
+		else {
+			await tt(f, r[i].epsSha256);
+			let t = [], n = Je(a, t, Ue(f, (e) => t.push(e)).clips > 0);
+			s[i].designParts = n.designParts, s[i].groups = n.groups, s[i].bytes = n.bytes.byteLength, s[i].coordinateDigits = n.coordinateDigits, c[i] = await u(n.bytes), await e.BUCKET.put(l + Ze(a), n.bytes, { httpMetadata: { contentType: "application/postscript" } }), o[a] = [n.bytes, { level: 1 }];
 		}
-		o[d ? i.toUpperCase() + "_ARTWORK.jpg" : a] = [new Uint8Array(u), { level: +!d }];
 	}
-	o["TECHNICAL_REPORT.txt"] = Ne(tt(n, c, r, Date.now()));
-	let l = Ne(Ke(qe, s)), u = t(n.id);
-	await e.BUCKET.put(u + "ILLUSTRATOR_HANDOFF.jsx", l, { httpMetadata: { contentType: "application/octet-stream" } }), o["ILLUSTRATOR_HANDOFF.jsx"] = l;
+	o["TECHNICAL_REPORT.txt"] = Ne(rt(n, s, r, c, Date.now()));
 	let d = Le(o, { level: 1 });
-	return await e.BUCKET.put(u + "master.zip", d, { httpMetadata: { contentType: "application/zip" } }), {
-		...c,
+	return await e.BUCKET.put(l + "master.zip", d, { httpMetadata: { contentType: "application/zip" } }), {
+		...s,
 		renderer: r.renderer,
 		cmykProfile: r.cmykProfile,
 		packageBytes: d.byteLength,
-		illustratorHandoff: !0
+		editableEPS: !0
 	};
 }
 // worker/workflow.ts
-var rt = {
+var at = {
 	retries: {
 		limit: 0,
 		delay: "1 second"
@@ -1156,7 +1221,7 @@ var rt = {
 		backoff: "exponential"
 	},
 	timeout: "2 minutes"
-}, it = class extends e {
+}, ot = class extends e {
 	async run(e, n) {
 		let r = e.payload.id, i = this.env, a = 1, o = async (e, t) => {
 			a = e, await n.do("start-" + e, Q, () => m(i, r, e, "running", t));
@@ -1175,19 +1240,19 @@ var rt = {
 				return await O(i), j(i);
 			});
 			await s(1, "Verified the uploaded reference and production configuration."), await o(2, "Identifying the jersey body panels in the reference.");
-			let l = await n.do("identify-panels", rt, () => D(i, e, a));
+			let l = await n.do("identify-panels", at, () => D(i, e, a));
 			await s(2, l.front && l.back ? "Identified the front and back body panels." : l.front ? "Identified the front panel. The back will follow the visible design language." : "Identified the back panel. The front will follow the visible design language."), await o(3, "Generating flat body artwork from the reference.");
-			let u = await n.do("create-front-master", rt, () => k(i, e, "front", a));
+			let u = await n.do("create-front-master", at, () => k(i, e, "front", a));
 			await n.do("publish-front-master", Q, async () => {
 				await i.DB.prepare("UPDATE jobs SET front_ready = 1, updated_at = ? WHERE id = ?").bind(Date.now(), r).run();
 			});
-			let f = await n.do("create-back-master", rt, () => k(i, e, "back", a));
+			let f = await n.do("create-back-master", at, () => k(i, e, "back", a));
 			await n.do("publish-back-master", Q, async () => {
 				await i.DB.prepare("UPDATE jobs SET back_ready = 1, updated_at = ? WHERE id = ?").bind(Date.now(), r).run();
 			}), await s(3, "Locked the native 2K front and back artwork masters."), await o(4, "Tracing native vector contours from the locked artwork.");
 			let p = [];
 			for (let e of c) p.push(await n.do("runtime-" + e.name, Q, () => M(i, e)));
-			let m = await n.do("mount-front-master", Q, () => N(i, r, "front")), g = await n.do("mount-back-master", Q, () => N(i, r, "back")), _ = await n.do("start-hosted-vectorization", rt, () => F(i, e.mode, [
+			let m = await n.do("mount-front-master", Q, () => N(i, r, "front")), g = await n.do("mount-back-master", Q, () => N(i, r, "back")), _ = await n.do("start-hosted-vectorization", at, () => F(i, e.mode, [
 				...p,
 				m,
 				g
@@ -1203,7 +1268,7 @@ var rt = {
 					if (!v) throw new b("The hosted run ended without a downloadable artifact workspace.");
 					break;
 				}
-				if (e === 143) throw await n.do("cancel-expired-provider-run", rt, async () => {
+				if (e === 143) throw await n.do("cancel-expired-provider-run", at, async () => {
 					try {
 						await x(i, "/responses/" + _ + "/cancel", { method: "POST" });
 					} catch {}
@@ -1211,19 +1276,19 @@ var rt = {
 				await n.sleep("wait-provider-" + e, "10 seconds");
 			}
 			if (!v) throw new b("The vectorization workspace is unavailable.");
-			let S = v, { measured: C, ids: w } = await n.do("read-render-evidence", Q, () => Qe(i, S, {
+			let S = v, { measured: C, ids: w } = await n.do("read-render-evidence", Q, () => et(i, S, {
 				front: u,
 				back: f
 			}));
 			y || (await s(4, "Completed tracing the native CMYK paths."), await o(5, "Independently checking the rendered EPS files and measurements."));
-			let T = await n.do("verify-front-eps", Q, () => et(i, r, S, "front", w, C.front)), E = await n.do("verify-back-eps", Q, () => et(i, r, S, "back", w, C.back));
-			await s(5, "Verified native CMYK paths, zero embedded raster objects, and both 600 DPI proofs."), await o(6, "Preparing both EPS files, the Illustrator handoff, and the Master ZIP.");
+			let T = await n.do("verify-front-eps", Q, () => nt(i, r, S, "front", w, C.front)), E = await n.do("verify-back-eps", Q, () => nt(i, r, S, "back", w, C.back));
+			await s(5, "Verified native CMYK paths, zero embedded raster objects, and both 600 DPI proofs."), await o(6, "Building editable layers into both EPS files and preparing the Master ZIP.");
 			let A = await n.do("package-outputs", Q, async () => {
 				let e = await d(i, r);
 				if (!e) throw new b("The production job is unavailable.");
-				return nt(i, e, C, T, E);
+				return it(i, e, C, T, E);
 			});
-			return await n.do("publish-verified-results", Q, () => h(i, r, A)), await n.do("release-provider-masters", rt, async () => {
+			return await n.do("publish-verified-results", Q, () => h(i, r, A)), await n.do("release-provider-masters", at, async () => {
 				for (let e of [m, g]) try {
 					await x(i, "/files/" + e, { method: "DELETE" }, 1e4);
 				} catch {
@@ -1241,21 +1306,20 @@ var rt = {
 			};
 		}
 	}
-}, at = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i, ot = {
+}, st = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i, ct = {
 	"FRONT_BODY.eps": "FRONT_BODY.eps",
 	"BACK_BODY.eps": "BACK_BODY.eps",
-	"ILLUSTRATOR_HANDOFF.jsx": "ILLUSTRATOR_HANDOFF.jsx",
 	"master.zip": "MY_JERSEY_MASTER.zip"
-}, st = ["front-proof.jpg", "back-proof.jpg"], ct = ["front-master.png", "back-master.png"], lt = {
+}, lt = ["front-proof.jpg", "back-proof.jpg"], ut = ["front-master.png", "back-master.png"], dt = {
 	"Cache-Control": "private, no-store",
 	"X-Content-Type-Options": "nosniff",
 	"Referrer-Policy": "same-origin",
 	"Cross-Origin-Resource-Policy": "same-origin"
-}, ut = (e, t = 200) => Response.json(e, {
+}, ft = (e, t = 200) => Response.json(e, {
 	status: t,
-	headers: lt
-}), $ = (e, t) => ut({ error: e }, t);
-async function dt(e, n, r) {
+	headers: dt
+}), $ = (e, t) => ft({ error: e }, t);
+async function pt(e, n, r) {
 	if (e.headers.get("Origin") !== new URL(e.url).origin || e.headers.get("Sec-Fetch-Site") === "cross-site") return $("Use the production workspace to start a job.", 403);
 	if (!n.OPENAI_API_KEY?.trim()) return $("Production connection pending.", 503);
 	try {
@@ -1264,7 +1328,7 @@ async function dt(e, n, r) {
 		return $("Production setup is incomplete.", 503);
 	}
 	let i = e.headers.get("Idempotency-Key")?.toLowerCase() ?? "";
-	if (!at.test(i)) return $("The production request is missing a valid job ID.", 400);
+	if (!st.test(i)) return $("The production request is missing a valid job ID.", 400);
 	let a = Number(e.headers.get("Content-Length"));
 	if (Number.isFinite(a) && a > 10048e3) return $("Reference images must be 10 MB or smaller.", 413);
 	if (!(e.headers.get("Content-Type") ?? "").startsWith("multipart/form-data;")) return $("Upload a reference image to continue.", 415);
@@ -1282,7 +1346,7 @@ async function dt(e, n, r) {
 	let g = await u(f), _ = s.name.replace(/[\\/\u0000-\u001f\u007f]/g, " ").trim().slice(0, 160) || "Jersey reference", v = Date.now();
 	if (!(await n.DB.prepare("INSERT INTO jobs (id, owner, name, source_type, source_hash, mode, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?) ON CONFLICT(id) DO NOTHING").bind(i, r, _, h.type, g, l, v, v).run()).meta.changes) {
 		let e = await d(n, i);
-		return !e || e.owner !== r || e.source_hash !== g || e.mode !== l ? $("That production request ID is already in use.", 409) : ut(await p(n, e), 200);
+		return !e || e.owner !== r || e.source_hash !== g || e.mode !== l ? $("That production request ID is already in use.", 409) : ft(await p(n, e), 200);
 	}
 	try {
 		await n.BUCKET.put(t(i) + "reference", f, {
@@ -1302,21 +1366,21 @@ async function dt(e, n, r) {
 		}
 	}
 	let y = await d(n, i);
-	return y ? ut(await p(n, y), 202) : $("The production job could not be retrieved.", 500);
+	return y ? ft(await p(n, y), 202) : $("The production job could not be retrieved.", 500);
 }
-async function ft(e, n, r) {
-	let i = ct.includes(r) && (r.startsWith("front") ? n.front_ready : n.back_ready), a = n.status === "complete" && (Object.hasOwn(ot, r) || st.includes(r));
+async function mt(e, n, r) {
+	let i = ut.includes(r) && (r.startsWith("front") ? n.front_ready : n.back_ready), a = n.status === "complete" && (Object.hasOwn(ct, r) || lt.includes(r));
 	if (!i && !a) return $("This production file is not available.", 404);
-	let o = await e.BUCKET.get(t(n.id) + r);
-	if (!o) return $("This production file is not available.", 404);
-	let s = new Headers(lt);
-	return o.writeHttpMetadata(s), s.set("Content-Length", String(o.size)), Object.hasOwn(ot, r) && s.set("Content-Disposition", "attachment; filename=\"" + ot[r] + "\""), new Response(o.body, { headers: s });
+	let o = r.endsWith(".eps") && f(n).report?.editableEPS ? Ze(r) : r, s = await e.BUCKET.get(t(n.id) + o);
+	if (!s) return $("This production file is not available.", 404);
+	let c = new Headers(dt);
+	return s.writeHttpMetadata(c), c.set("Content-Length", String(s.size)), Object.hasOwn(ct, r) && c.set("Content-Disposition", "attachment; filename=\"" + ct[r] + "\""), new Response(s.body, { headers: c });
 }
-async function pt(e, t, n) {
+async function ht(e, t, n) {
 	let r = await o(e, t);
 	if (e.method === "GET" && n.pathname === "/api/workspace") {
 		let e = !!t.OPENAI_API_KEY?.trim() && !!t.STUDIO_ARTWORK_PROMPT?.trim() && (!!r?.local || !!t.CF_ACCESS_TEAM_DOMAIN && !!t.CF_ACCESS_AUD), n = !!r && e && await Promise.all([j(t), O(t)]).then(() => !0, () => !1);
-		return ut({
+		return ft({
 			available: n,
 			setupPending: !e || !!r && !n,
 			signedIn: !!r,
@@ -1326,26 +1390,26 @@ async function pt(e, t, n) {
 	}
 	if (!r) return $("Sign in to your production workspace.", 401);
 	if (n.pathname === "/api/jobs") {
-		if (e.method === "POST") return dt(e, t, r.owner);
+		if (e.method === "POST") return pt(e, t, r.owner);
 		if (e.method === "GET") {
 			let { results: e } = await t.DB.prepare("SELECT * FROM jobs WHERE owner = ? ORDER BY created_at DESC LIMIT 60").bind(r.owner).all();
-			return ut(e.map((e) => f(e)));
+			return ft(e.map((e) => f(e)));
 		}
 		return $("Method unavailable.", 405);
 	}
 	let i = /^\/api\/jobs\/([\w-]+)(?:\/files\/([\w.-]+))?$/.exec(n.pathname);
-	if (e.method !== "GET" || !i || !at.test(i[1])) return $("Resource unavailable.", 404);
+	if (e.method !== "GET" || !i || !st.test(i[1])) return $("Resource unavailable.", 404);
 	let a = await d(t, i[1]);
-	return !a || a.owner !== r.owner ? $("This production job is not available.", 404) : i[2] ? ft(t, a, i[2]) : ut(await p(t, a));
+	return !a || a.owner !== r.owner ? $("This production job is not available.", 404) : i[2] ? mt(t, a, i[2]) : ft(await p(t, a));
 }
-var mt = { async fetch(e, t) {
+var gt = { async fetch(e, t) {
 	let n = new URL(e.url);
 	if (n.pathname === "/_pipeline" || n.pathname.startsWith("/_pipeline/")) return new Response(null, { status: 404 });
 	if (!n.pathname.startsWith("/api/")) return t.ASSETS.fetch(e);
 	try {
-		return await pt(e, t, n);
+		return await ht(e, t, n);
 	} catch (e) {
 		return console.error("Workspace request failed", e instanceof Error ? e.name : "unknown"), $("The production workspace could not complete this request.", 500);
 	}
 } };
-export { it as JerseyProduction, mt as default };
+export { ot as JerseyProduction, gt as default };
