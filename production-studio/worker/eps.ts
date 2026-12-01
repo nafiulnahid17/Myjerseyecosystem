@@ -13,6 +13,15 @@ interface VectorAudit {
   maxInk: number;
 }
 
+export interface VectorFootprint {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+  rings: number;
+  ink: string;
+}
+
 const operators: Record<string, number> = {
   save: 0, restore: 0, gsave: 0, grestore: 0, translate: 2, scale: 2,
   newpath: 0, moveto: 2, lineto: 2, curveto: 6, closepath: 0, clip: 0,
@@ -21,7 +30,7 @@ const operators: Record<string, number> = {
 const numeric = /^[-+]?(?:\d+(?:\.\d*)?|\.\d+)$/;
 const headerPattern = /^%!PS-Adobe-3\.0 EPSF-3\.0$/;
 
-export function auditEPS(buffer: ArrayBuffer): VectorAudit {
+export function auditEPS(buffer: ArrayBuffer, onFill?: (shape: VectorFootprint) => void): VectorAudit {
   if (buffer.byteLength === 0 || buffer.byteLength >= 10_000_000) throw new Error("An EPS exceeded the 10 MB production limit.");
   const source = new TextDecoder("utf-8", { fatal: true }).decode(buffer);
   if (!/^[\x09\x0A\x0D\x20-\x7E]+$/.test(source)) throw new Error("An EPS contained unsupported binary data.");
@@ -36,6 +45,9 @@ export function auditEPS(buffer: ArrayBuffer): VectorAudit {
   let compounds = 0, closes = 0, clips = 0, maxInk = 0;
   let path: { open: boolean; rings: number; segments: number; length: number } | null = null;
   let ink: string | null = null;
+  let sx = 1, sy = 1, tx = 0, ty = 0;
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  const states: { op: string; sx: number; sy: number; tx: number; ty: number; ink: string | null }[] = [];
   const inks = new Set<string>();
   const paintGroups: { depth: number; used: boolean }[] = [];
   for (const raw of lines) {
@@ -52,13 +64,35 @@ export function auditEPS(buffer: ArrayBuffer): VectorAudit {
       throw new Error("An EPS contained an operation outside the editable vector format.");
     }
     const failPath = () => { throw new Error("An EPS contained an incomplete or oversized vector path."); };
+    if (onFill && ["moveto", "curveto", "lineto"].includes(op)) {
+      for (let i = 0; i < parts.length; i += 2) {
+        const x = (Number(parts[i]) * sx + tx) / 1584;
+        const y = 1 - (Number(parts[i + 1]) * sy + ty) / 2232;
+        left = Math.min(left, x); right = Math.max(right, x);
+        top = Math.min(top, y); bottom = Math.max(bottom, y);
+      }
+    }
     switch (op) {
-      case "save": saves++; break;
-      case "restore": saves--; break;
-      case "gsave": graphics++; break;
+      case "save":
+      case "gsave":
+        states.push({ op, sx, sy, tx, ty, ink });
+        if (op === "save") saves++; else graphics++;
+        break;
+      case "scale":
+        sx *= Number(parts[0]); sy *= Number(parts[1]);
+        break;
+      case "translate":
+        tx += Number(parts[0]) * sx; ty += Number(parts[1]) * sy;
+        break;
+      case "restore":
       case "grestore":
-        if (paintGroups.at(-1)?.depth === graphics && paintGroups.pop()?.used) groupCount++;
-        graphics--;
+        if (op === "grestore") {
+          if (paintGroups.at(-1)?.depth === graphics && paintGroups.pop()?.used) groupCount++;
+          graphics--;
+        } else saves--;
+        const state = states.pop();
+        if (state?.op !== (op === "restore" ? "save" : "gsave")) throw new Error("An EPS had an invalid graphics state.");
+        ({ sx, sy, tx, ty, ink } = state);
         break;
       case "setcmykcolor":
         if (parts.some(part => Number(part) < 0 || Number(part) > 1)) throw new Error("An EPS contained invalid CMYK values.");
@@ -67,6 +101,8 @@ export function auditEPS(buffer: ArrayBuffer): VectorAudit {
       case "newpath":
         if (path?.open) failPath();
         path = { open: false, rings: 0, length: 0, segments: 0 };
+        left = top = Infinity;
+        right = bottom = -Infinity;
         break;
       case "moveto":
         if (!path || path.open) return failPath() as never;
@@ -93,6 +129,7 @@ export function auditEPS(buffer: ArrayBuffer): VectorAudit {
           maxInk = Math.max(maxInk, ink.split(" ").reduce((sum, channel) => sum + Number(channel), 0) * 100);
           const group = paintGroups.at(-1);
           if (group?.depth === graphics) group.used = true;
+          onFill?.({ left, top, right, bottom, rings: path.rings, ink });
         } else { clips++; }
         path = null;
         break;
@@ -100,8 +137,8 @@ export function auditEPS(buffer: ArrayBuffer): VectorAudit {
     }
     if (saves < 0 || graphics < 0 || saves > 3 || graphics > 12) throw new Error("An EPS had an invalid graphics state.");
   }
-  if (page !== 1 || saves !== 0 || graphics !== 0 || paintGroups.length || path?.open || fillCount < 1 || groupCount < 1) {
-    throw new Error("An EPS did not contain valid, grouped artwork.");
+  if (page !== 1 || saves !== 0 || graphics !== 0 || paintGroups.length || path?.open || fillCount < 1) {
+    throw new Error("An EPS did not contain valid filled artwork.");
   }
   return { bytes: buffer.byteLength, paths: fillCount, subpaths, curves, lines: straight, cmykColors: inks.size, groups: groupCount, rasters: 0, compounds, closes, clips, maxInk: +maxInk.toFixed(2) };
 }

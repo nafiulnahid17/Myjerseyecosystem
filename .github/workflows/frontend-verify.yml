@@ -36,7 +36,7 @@ jobs:
           node --check app.js
           node --check home-theme.js
           node --check src/cloudflare.mjs
-          node --test tests/test_worker.mjs
+          node --test tests/test_worker.mjs tests/test_studio_illustrator.mjs
           node tests/test_navigation_toggle.cjs
       - name: Verify standalone offline preview
         run: |

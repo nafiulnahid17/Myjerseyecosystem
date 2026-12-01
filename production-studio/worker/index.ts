@@ -11,6 +11,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{1
 const downloads: Partial<Record<string, string>> = {
   "FRONT_BODY.eps": "FRONT_BODY.eps",
   "BACK_BODY.eps": "BACK_BODY.eps",
+  "ILLUSTRATOR_HANDOFF.jsx": "ILLUSTRATOR_HANDOFF.jsx",
   "master.zip": "MY_JERSEY_MASTER.zip",
 };
 const previews = ["front-proof.jpg", "back-proof.jpg"];

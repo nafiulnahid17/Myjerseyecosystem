@@ -4,6 +4,8 @@ Production Studio occupies `/production-studio/` inside My Jersey Ecosystem. It 
 
 The Workflow generates two 1,408 × 1,984 artwork images, locks the masters and obtains the vector reconstruction and Ghostscript proof using OpenAI Hosted Shell. The Worker audits each returned EPS, checks the 10 MB limit and publishes the previews, separate EPS files and Master ZIP only after successful preflight.
 
+The Master ZIP includes an Illustrator handoff derived from the verified EPS paths. In desktop Illustrator, use **File → Scripts → Other Script**, choose `ILLUSTRATOR_HANDOFF.jsx` and open either EPS from the ZIP. The handoff creates a CMYK document with selectable groups. Run it again to select all groups belonging to a part, then save the edited document as AI. The EPS files remain the verified print exports.
+
 ## Connect production
 
 Use the original `My_Jersey_Studio_Setup.zip` and the Cloudflare account for `myjerseyecosystem`. Create a D1 database named `my-jersey-jobs` and a private R2 bucket for job artifacts. Configure Cloudflare Access for the Studio API under the ecosystem hostname and use the Access team's domain and application audience.

@@ -2,7 +2,9 @@ import { strToU8, zipSync } from "fflate";
 import type { PanelReport } from "../src/contracts";
 import type { Env, JobRow } from "./bindings";
 import { prefix } from "./bindings";
-import { auditEPS } from "./eps";
+import { auditEPS, type VectorFootprint } from "./eps";
+import { illustratorHandoff, makeIllustratorPanel, type IllustratorPanel } from "./designer";
+import illustratorTemplate from "./illustrator.jsx?raw";
 import { dimensions, sha256 } from "./images";
 import { hostedArtifact, hostedFiles, ProductionError } from "./openai";
 
@@ -101,7 +103,7 @@ function technicalText(
       "  Color: native process Cyan, Magenta, Yellow, Black",
       "  Colors: " + item.cmykColors,
       "  Filled paths and editable objects: " + item.paths,
-      "  Recorded color/tonal groups: " + item.groups,
+      "  Selectable design parts in Illustrator handoff: " + item.designParts,
       "  Total subpaths: " + item.subpaths,
       "  Compound fills: " + item.compounds,
       "  Cubic commands: " + item.curves,
@@ -132,26 +134,41 @@ function technicalText(
     "",
     ...sections.flatMap(section => [section, ""]),
     "Color checks compare each rendered EPS with its own canonical RGB artwork. RGB colors outside the CMYK gamut and very fine tonal transitions can differ.",
-    "The EPS contains separately painted vector contours and compound paths. Host editor grouping behavior depends on its EPS importer.",
-    "Adobe Illustrator import and your final printer ICC profile are outside this preflight.",
+    "To edit whole design parts, extract this ZIP and run ILLUSTRATOR_HANDOFF.jsx from Illustrator's File > Scripts > Other Script menu. Choose the corresponding EPS.",
+    "The handoff builds unlocked, named design groups with native CMYK paths. Run it again to select a whole part across multiple groups. Save the result as an AI file.",
+    "The part assignments use geometry bounds. Check the selection against your design before moving it.",
+    "The preflight verifies the EPS vector geometry and its 600 DPI render. Direct Illustrator and printer-specific checks are separate.",
     "",
   ].join("\n");
 }
 
 export async function packageOutput(env: Env, row: JobRow, validation: Validation, front: PanelReport, back: PanelReport) {
-  const files: Parameters<typeof zipSync>[0] = {
-    "TECHNICAL_REPORT.txt": strToU8(technicalText(row, { front, back }, validation, Date.now())),
-  };
+  const files: Parameters<typeof zipSync>[0] = {};
+  const panels: IllustratorPanel[] = [];
+  const reports = { front: { ...front }, back: { ...back } };
   for (const side of panelSides) {
     for (const file of [epsName(side), side + "-artwork.jpg"]) {
       const saved = await env.BUCKET.get(prefix(row.id) + file);
       if (!saved) throw new ProductionError("A validated production file is unavailable for packaging.");
-      files[file.endsWith(".jpg") ? side.toUpperCase() + "_ARTWORK.jpg" : file] =
-        [new Uint8Array(await saved.arrayBuffer()), { level: file.endsWith(".jpg") ? 0 : 1 }];
+      const data = await saved.arrayBuffer();
+      const isArtwork = file.endsWith(".jpg");
+      if (!isArtwork) {
+        await requireHash(data, validation[side].epsSha256);
+        const shapes: VectorFootprint[] = [];
+        auditEPS(data, shape => shapes.push(shape));
+        const panel = makeIllustratorPanel(new Uint8Array(data), file, shapes);
+        reports[side].designParts = panel.parts.length;
+        panels.push(panel);
+      }
+      files[isArtwork ? side.toUpperCase() + "_ARTWORK.jpg" : file] = [new Uint8Array(data), { level: isArtwork ? 0 : 1 }];
     }
   }
+  files["TECHNICAL_REPORT.txt"] = strToU8(technicalText(row, reports, validation, Date.now()));
+  const handoff = strToU8(illustratorHandoff(illustratorTemplate, panels));
+  const jobPrefix = prefix(row.id);
+  await env.BUCKET.put(jobPrefix + "ILLUSTRATOR_HANDOFF.jsx", handoff, { httpMetadata: { contentType: "application/octet-stream" } });
+  files["ILLUSTRATOR_HANDOFF.jsx"] = handoff;
   const packed = zipSync(files, { level: 1 });
-  const key = prefix(row.id) + "master.zip";
-  await env.BUCKET.put(key, packed, { httpMetadata: { contentType: "application/zip" } });
-  return { front, back, renderer: validation.renderer, cmykProfile: validation.cmykProfile, packageBytes: packed.byteLength };
+  await env.BUCKET.put(jobPrefix + "master.zip", packed, { httpMetadata: { contentType: "application/zip" } });
+  return { ...reports, renderer: validation.renderer, cmykProfile: validation.cmykProfile, packageBytes: packed.byteLength, illustratorHandoff: true };
 }

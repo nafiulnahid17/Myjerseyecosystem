@@ -21,6 +21,7 @@ export interface PanelReport {
   bytes: number;
   paths: number;
   groups: number;
+  designParts?: number;
   rasters: number;
   subpaths: number;
   curves: number;
@@ -40,6 +41,7 @@ export interface Report {
   renderer: string;
   cmykProfile: string;
   packageBytes: number;
+  illustratorHandoff?: boolean;
 }
 
 export interface Job {
