@@ -1047,8 +1047,11 @@ function Je(e, t) {
 	};
 }
 function Ye(e, t, n, r) {
+	return Xe(e, t, n, void 0, r ?? []);
+}
+function Xe(e, t, n, r, i) {
 	if (!/^[A-Z0-9_]+\.eps$/.test(e) || !t.length) throw Error("An editable EPS needs audited artwork and a valid file name.");
-	let i = t.some((e) => e.part !== void 0), { parts: a, groups: o } = i ? Xe(t) : Je(t, r), s = [`%!PS-Adobe-3.0 EPSF-3.0
+	let a = t.some((e) => e.part !== void 0), { parts: o, groups: s } = a ? et(t) : Je(t, r), c = [`%!PS-Adobe-3.0 EPSF-3.0
 %%Title: ${e}
 %%Creator: My Jersey Production Studio
 %%BoundingBox: 0 0 1584 2232
@@ -1061,7 +1064,7 @@ function Ye(e, t, n, r) {
 %AI3_ColorUsage: Color
 %AI5_ArtSize: 2232 1584
 %AI5_RulerUnits: 0
-%AI5_NumLayers: ${o.length}
+%AI5_NumLayers: ${s.length}
 %%EndComments
 %%BeginProlog
 save 24 dict begin
@@ -1086,32 +1089,65 @@ save 24 dict begin
 %%BeginSetup
 ${n ? "0 0 1584 2232 rectclip\n" : ""}%%EndSetup
 %%Page: 1 1
-0 A\n`], c = /* @__PURE__ */ new Map();
-	for (let { label: e, shapes: t } of o) {
-		let n = (c.get(e) ?? 0) + 1;
-		c.set(e, n);
-		let r = (n > 1 ? `${e} (${n})` : e).replace(/[()\\]/g, "\\$&");
-		s.push(`%AI5_BeginLayer\n1 1 1 1 0 0 11 40 145 128 Lb\n(${r}) Ln\nu\n0 A\n`);
-		let i = "", a;
-		for (let e of t) i !== e.ink && (s.push(e.ink + " k\n"), i = e.ink), a !== e.evenOdd && (s.push((e.evenOdd ? "1" : "0") + " XR\n"), a = e.evenOdd), e.rings > 1 && s.push("*u\n"), s.push(e.outline, "\n"), e.rings > 1 && s.push("*U\n");
-		s.push("U\nLB\n%AI5_EndLayer--\n");
+0 A\n`], l = /* @__PURE__ */ new Map(), u = [];
+	for (let { label: e, shapes: t } of s) {
+		let n = (l.get(e) ?? 0) + 1;
+		l.set(e, n);
+		let r = n > 1 ? `${e} (${n})` : e;
+		u.push({
+			label: r,
+			shapes: t
+		});
+		let i = r.replace(/[()\\]/g, "\\$&");
+		c.push(`%AI5_BeginLayer\n1 1 1 1 0 0 11 40 145 128 Lb\n(${i}) Ln\nu\n0 A\n`);
+		let a = "", o;
+		for (let e of t) a !== e.ink && (c.push(e.ink + " k\n"), a = e.ink), o !== e.evenOdd && (c.push((e.evenOdd ? "1" : "0") + " XR\n"), o = e.evenOdd), e.rings > 1 && c.push("*u\n"), c.push(e.outline, "\n"), e.rings > 1 && c.push("*U\n");
+		c.push("U\nLB\n%AI5_EndLayer--\n");
 	}
-	s.push("%%PageTrailer\n%%Trailer\nend restore\nshowpage\n%%EOF\n");
-	let l = s.join(""), u = l, d = 5;
+	c.push("%%PageTrailer\n%%Trailer\nend restore\nshowpage\n%%EOF\n");
+	let d = c.join(""), f = d, p = 5;
 	for (let e of [3, 2]) {
-		if (u.length < 1e7) break;
-		u = l.replace(/^[-+\d. ]+ [mLC]$/gm, (t) => t.replace(/-?\d+\.\d+/g, (t) => String(Number(Number(t).toFixed(e))))), d = e;
+		if (f.length < 1e7) break;
+		f = d.replace(/^[-+\d. ]+ [mLC]$/gm, (t) => Ze(t, e)), p = e;
 	}
-	if (u.length >= 1e7) throw Error("The layered EPS exceeded the 10 MB production limit.");
+	if (f.length >= 1e7) throw Error("The layered EPS exceeded the 10 MB production limit.");
+	let m = i && $e(u, p, i);
 	return {
-		bytes: new TextEncoder().encode(u),
-		designParts: a.length,
-		groups: o.length,
-		coordinateDigits: d,
-		wholeDesignParts: i
+		bytes: new TextEncoder().encode(f),
+		designParts: o.length,
+		groups: s.length,
+		coordinateDigits: p,
+		wholeDesignParts: a,
+		svg: m
 	};
 }
-function Xe(e) {
+var Ze = (e, t) => t === 5 ? e : e.replace(/-?\d+\.\d+/g, (e) => String(Number(Number(e).toFixed(t)))), Qe = (e) => "#" + e.map((e) => e.toString(16).padStart(2, "0")).join("");
+function $e(e, t, n) {
+	let r = new Map(n.map((e) => [e.slice(0, 4).join(" "), Qe(e.slice(4))])), i = ["<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\" width=\"22in\" height=\"31in\" viewBox=\"0 0 1584 2232\" overflow=\"hidden\">\n"];
+	e.forEach(({ label: e, shapes: a }, o) => {
+		let s = e.replace(/&/g, "&amp;");
+		i.push(`<g id="layer-${o + 1}" inkscape:groupmode="layer" inkscape:label="${s}">\n<g id="part-${o + 1}" inkscape:label="${s}" transform="matrix(1 0 0 -1 0 2232)">\n`);
+		for (let e of a) {
+			let a = r.get(e.ink);
+			if (!a) {
+				if (n.length) throw Error("The editing palette does not cover a process ink.");
+				let [t, i, o, s] = e.ink.split(" ").map(Number);
+				a = Qe([
+					t,
+					i,
+					o
+				].map((e) => Math.round(255 * (1 - e) * (1 - s)))), r.set(e.ink, a);
+			}
+			let o = Ze(e.outline, t).replace(/^([-+\d. ]+) ([mLC])$/gm, (e, t, n) => n.toUpperCase() + t).replace(/^f$/gm, "Z").replaceAll("\n", "");
+			i.push(`<path fill="${a}"${e.evenOdd ? " fill-rule=\"evenodd\"" : ""} d="${o}"/>\n`);
+		}
+		i.push("</g>\n</g>\n");
+	}), i.push("</svg>\n");
+	let a = new TextEncoder().encode(i.join(""));
+	if (a.byteLength >= 2e7) throw Error("The layered editing file exceeded the 20 MB limit.");
+	return a;
+}
+function et(e) {
 	let t = [], n = /* @__PURE__ */ new Set();
 	for (let r of e) {
 		let e = r.part;
@@ -1133,34 +1169,36 @@ function Xe(e) {
 	};
 }
 // worker/reports.ts
-var Ze = ["front", "back"], Qe = (e) => e.toUpperCase() + "_BODY.eps", $e = (e) => "editable-" + e, Z = (e, t, n) => typeof e == "number" && Number.isFinite(e) && e >= t && e <= n, et = /^[0-9a-f]{64}$/;
-function tt(e, t) {
+var tt = ["front", "back"], nt = (e) => e.toUpperCase() + "_BODY.eps", rt = (e) => "editable-" + e, Z = (e, t, n) => typeof e == "number" && Number.isFinite(e) && e >= t && e <= n, it = /^[0-9a-f]{64}$/;
+function at(e, t) {
 	if (!e || e.masterSha256 !== t || ![
 		e.epsSha256,
 		e.previewSha256,
 		e.artworkSha256
-	].every((e) => et.test(e))) return !1;
-	let { compare: n, proof: r } = e;
-	return r?.length === 2 && r[0] === 13200 && r[1] === 18600 && !!n && Z(n.ssim, -1, 1) && Z(n.meanDeltaE, 0, 140) && Z(n.p95DeltaE, 0, 140) && Z(n.mae, 0, 255) && Z(n.rmse, 0, 255) && Z(e.inkCoverage, 0, 400) && Number.isInteger(e.filledPaths);
+	].every((e) => it.test(e))) return !1;
+	let n = e.displaySwatches;
+	if (n !== void 0 && (!Array.isArray(n) || !n.length || n.length > 104 || !n.every((e) => Array.isArray(e) && e.length === 7 && e.slice(0, 4).every((e) => Z(e, 0, 1)) && e.slice(4).every((e) => Number.isInteger(e) && Z(e, 0, 255))))) return !1;
+	let { compare: r, proof: i } = e;
+	return i?.length === 2 && i[0] === 13200 && i[1] === 18600 && !!r && Z(r.ssim, -1, 1) && Z(r.meanDeltaE, 0, 140) && Z(r.p95DeltaE, 0, 140) && Z(r.mae, 0, 255) && Z(r.rmse, 0, 255) && Z(e.inkCoverage, 0, 400) && Number.isInteger(e.filledPaths);
 }
-async function nt(e, t, n) {
-	let r = await I(e, t, ["validation.json", ...Ze.flatMap((e) => [
-		Qe(e),
+async function ot(e, t, n) {
+	let r = await I(e, t, ["validation.json", ...tt.flatMap((e) => [
+		nt(e),
 		e + "-proof.jpg",
 		e + "-artwork.jpg"
 	])]), i = await L(e, t, r["validation.json"], 65536), a = JSON.parse(new TextDecoder().decode(i));
-	if (a.proofDpi !== 600 || !/^Ghostscript \d+\.\d+(?:\.\d+)?$/.test(a.renderer) || a.cmykProfile !== "FOGRA39L Coated" || !Ze.every((e) => tt(a[e], n[e]))) throw new b("Production evidence did not match the locked artwork or 600 DPI proof.");
+	if (a.proofDpi !== 600 || !/^Ghostscript \d+\.\d+(?:\.\d+)?$/.test(a.renderer) || a.cmykProfile !== "FOGRA39L Coated" || !tt.every((e) => at(a[e], n[e]))) throw new b("Production evidence did not match the locked artwork or 600 DPI proof.");
 	return {
 		measured: a,
 		ids: r
 	};
 }
-async function rt(e, t) {
+async function st(e, t) {
 	if (await u(e) !== t) throw new b("A production artifact failed its integrity check.");
 }
-async function it(e, n, r, i, a, o) {
-	let s = Qe(i), l = await L(e, r, a[s], 9999999);
-	await rt(l, o.epsSha256);
+async function ct(e, n, r, i, a, o) {
+	let s = nt(i), l = await L(e, r, a[s], 9999999);
+	await st(l, o.epsSha256);
 	let u;
 	try {
 		u = We(l);
@@ -1171,7 +1209,7 @@ async function it(e, n, r, i, a, o) {
 	await e.BUCKET.put(t(n) + s, l, { httpMetadata: { contentType: "application/postscript" } });
 	for (let [s, l] of [["-proof.jpg", o.previewSha256], ["-artwork.jpg", o.artworkSha256]]) {
 		let o = i + s, u = await L(e, r, a[o], 8e6);
-		await rt(u, l);
+		await st(u, l);
 		let d = c(new Uint8Array(u));
 		if (!(s === "-artwork.jpg" ? d?.width === 1408 && d?.height === 1984 : d?.width === 900 && d?.height === 1268) || d?.type !== "image/jpeg") throw new b("A downloaded preview did not match the verified artwork dimensions.");
 		await e.BUCKET.put(t(n) + o, u, { httpMetadata: { contentType: "image/jpeg" } });
@@ -1183,11 +1221,11 @@ async function it(e, n, r, i, a, o) {
 		proof: o.proof
 	};
 }
-function at(e, t, n, r, i) {
-	let a = Ze.map((e) => {
+function lt(e, t, n, r, i) {
+	let a = tt.map((e) => {
 		let i = t[e], a = n[e];
 		return [
-			Qe(e),
+			nt(e),
 			"  File bytes: " + i.bytes,
 			"  Physical size: 22 x 31 in (558.8 x 787.4 mm)",
 			"  BoundingBox: 0 0 1584 2232 pt",
@@ -1216,7 +1254,9 @@ function at(e, t, n, r, i) {
 			"  RGB MAE / RMSE (0-255): " + a.compare.mae + " / " + a.compare.rmse,
 			"  Approved master SHA-256: " + a.masterSha256,
 			"  Verified trace SHA-256: " + a.epsSha256,
-			"  Downloaded layered EPS SHA-256: " + r[e]
+			"  Downloaded layered EPS SHA-256: " + r[e],
+			"  Layered SVG editing file: " + e.toUpperCase() + "_BODY.svg",
+			"  SVG fills: " + (a.displaySwatches ? "sRGB FOGRA39L soft-proof colors" : "approximate sRGB preview of legacy CMYK swatches")
 		].join("\n");
 	});
 	return [
@@ -1231,6 +1271,7 @@ function at(e, t, n, r, i) {
 		...a.flatMap((e) => [e, ""]),
 		"Color checks compare each rendered EPS with its own canonical RGB artwork. RGB colors outside the CMYK gamut and very fine tonal transitions can differ.",
 		"Open either EPS with File > Open in Illustrator. The files contain named, unlocked layers and native CMYK vector groups.",
+		"In Inkscape, open either BODY.svg directly. It contains the same vector geometry in named layers and complete selectable groups. Use the EPS files for native CMYK output.",
 		...t.front.wholeDesignParts && t.back.wholeDesignParts ? [
 			"Every listed feature has one unlocked named layer containing its complete vector group.",
 			"Moving a feature reveals background shading estimated from the surrounding visible artwork.",
@@ -1239,7 +1280,7 @@ function at(e, t, n, r, i) {
 		""
 	].join("\n");
 }
-async function ot(e, n, r, i, a) {
+async function ut(e, n, r, i, a) {
 	let o = {}, s = {
 		front: { ...i },
 		back: { ...a }
@@ -1247,29 +1288,31 @@ async function ot(e, n, r, i, a) {
 		front: "",
 		back: ""
 	}, l = t(n.id);
-	for (let i of Ze) for (let a of [Qe(i), i + "-artwork.jpg"]) {
+	for (let i of tt) for (let a of [nt(i), i + "-artwork.jpg"]) {
 		let d = await e.BUCKET.get(t(n.id) + a);
 		if (!d) throw new b("A validated production file is unavailable for packaging.");
 		let f = await d.arrayBuffer();
 		if (a.endsWith(".jpg")) o[i.toUpperCase() + "_ARTWORK.jpg"] = [new Uint8Array(f), { level: 0 }];
 		else {
-			await rt(f, r[i].epsSha256);
-			let t = [], n = Ye(a, t, We(f, (e) => t.push(e)).clips > 0);
-			s[i].designParts = n.designParts, s[i].wholeDesignParts = n.wholeDesignParts, s[i].groups = n.groups, s[i].bytes = n.bytes.byteLength, s[i].coordinateDigits = n.coordinateDigits, c[i] = await u(n.bytes), await e.BUCKET.put(l + $e(a), n.bytes, { httpMetadata: { contentType: "application/postscript" } }), o[a] = [n.bytes, { level: 1 }];
+			await st(f, r[i].epsSha256);
+			let t = [], n = Ye(a, t, We(f, (e) => t.push(e)).clips > 0, r[i].displaySwatches);
+			if (!n.svg) throw new b("The named SVG layers could not be packaged.");
+			s[i].designParts = n.designParts, s[i].wholeDesignParts = n.wholeDesignParts, s[i].groups = n.groups, s[i].bytes = n.bytes.byteLength, s[i].coordinateDigits = n.coordinateDigits, c[i] = await u(n.bytes), await e.BUCKET.put(l + rt(a), n.bytes, { httpMetadata: { contentType: "application/postscript" } }), o[a] = [n.bytes, { level: 1 }], o[a.replace(/\.eps$/, ".svg")] = [n.svg, { level: 1 }];
 		}
 	}
-	o["TECHNICAL_REPORT.txt"] = Ne(at(n, s, r, c, Date.now()));
+	o["TECHNICAL_REPORT.txt"] = Ne(lt(n, s, r, c, Date.now()));
 	let d = Le(o, { level: 1 });
 	return await e.BUCKET.put(l + "master.zip", d, { httpMetadata: { contentType: "application/zip" } }), {
 		...s,
 		renderer: r.renderer,
 		cmykProfile: r.cmykProfile,
 		packageBytes: d.byteLength,
-		editableEPS: !0
+		editableEPS: !0,
+		layeredSVG: !0
 	};
 }
 // worker/workflow.ts
-var st = {
+var dt = {
 	retries: {
 		limit: 0,
 		delay: "1 second"
@@ -1282,7 +1325,7 @@ var st = {
 		backoff: "exponential"
 	},
 	timeout: "2 minutes"
-}, ct = class extends e {
+}, ft = class extends e {
 	async run(e, n) {
 		let r = e.payload.id, i = this.env, a = 1, o = async (e, t) => {
 			a = e, await n.do("start-" + e, Q, () => m(i, r, e, "running", t));
@@ -1301,19 +1344,19 @@ var st = {
 				return await O(i), j(i);
 			});
 			await s(1, "Verified the uploaded reference and production configuration."), await o(2, "Identifying the jersey body panels in the reference.");
-			let l = await n.do("identify-panels", st, () => D(i, e, a));
+			let l = await n.do("identify-panels", dt, () => D(i, e, a));
 			await s(2, l.front && l.back ? "Identified the front and back body panels." : l.front ? "Identified the front panel. The back will follow the visible design language." : "Identified the back panel. The front will follow the visible design language."), await o(3, "Generating flat body artwork from the reference.");
-			let u = await n.do("create-front-master", st, () => k(i, e, "front", a));
+			let u = await n.do("create-front-master", dt, () => k(i, e, "front", a));
 			await n.do("publish-front-master", Q, async () => {
 				await i.DB.prepare("UPDATE jobs SET front_ready = 1, updated_at = ? WHERE id = ?").bind(Date.now(), r).run();
 			});
-			let f = await n.do("create-back-master", st, () => k(i, e, "back", a));
+			let f = await n.do("create-back-master", dt, () => k(i, e, "back", a));
 			await n.do("publish-back-master", Q, async () => {
 				await i.DB.prepare("UPDATE jobs SET back_ready = 1, updated_at = ? WHERE id = ?").bind(Date.now(), r).run();
 			}), await s(3, "Locked the native 2K front and back artwork masters."), await o(4, "Grouping the main graphics and tracing native vector contours from the locked artwork.");
 			let p = [];
 			for (let e of c) p.push(await n.do("runtime-" + e.name, Q, () => M(i, e)));
-			let m = await n.do("mount-front-master", Q, () => N(i, r, "front")), g = await n.do("mount-back-master", Q, () => N(i, r, "back")), _ = await n.do("start-hosted-vectorization", st, () => F(i, e.mode, p, m, g)), v = null, y = !1;
+			let m = await n.do("mount-front-master", Q, () => N(i, r, "front")), g = await n.do("mount-back-master", Q, () => N(i, r, "back")), _ = await n.do("start-hosted-vectorization", dt, () => F(i, e.mode, p, m, g)), v = null, y = !1;
 			for (let e = 0; e < 144; e++) {
 				let t = await n.do("provider-status-" + e, Q, () => ee(i, _));
 				if (t.container && (v = t.container), [
@@ -1325,7 +1368,7 @@ var st = {
 					if (!v) throw new b("The hosted run ended without a downloadable artifact workspace.");
 					break;
 				}
-				if (e === 143) throw await n.do("cancel-expired-provider-run", st, async () => {
+				if (e === 143) throw await n.do("cancel-expired-provider-run", dt, async () => {
 					try {
 						await x(i, "/responses/" + _ + "/cancel", { method: "POST" });
 					} catch {}
@@ -1333,19 +1376,19 @@ var st = {
 				await n.sleep("wait-provider-" + e, "10 seconds");
 			}
 			if (!v) throw new b("The vectorization workspace is unavailable.");
-			let S = v, { measured: C, ids: w } = await n.do("read-render-evidence", Q, () => nt(i, S, {
+			let S = v, { measured: C, ids: w } = await n.do("read-render-evidence", Q, () => ot(i, S, {
 				front: u,
 				back: f
 			}));
 			y || (await s(4, "Completed tracing the native CMYK paths."), await o(5, "Independently checking the rendered EPS files and measurements."));
-			let T = await n.do("verify-front-eps", Q, () => it(i, r, S, "front", w, C.front)), E = await n.do("verify-back-eps", Q, () => it(i, r, S, "back", w, C.back));
+			let T = await n.do("verify-front-eps", Q, () => ct(i, r, S, "front", w, C.front)), E = await n.do("verify-back-eps", Q, () => ct(i, r, S, "back", w, C.back));
 			await s(5, "Verified native CMYK paths, zero embedded raster objects, and both 600 DPI proofs."), await o(6, "Building editable layers into both EPS files and preparing the Master ZIP.");
 			let A = await n.do("package-outputs", Q, async () => {
 				let e = await d(i, r);
 				if (!e) throw new b("The production job is unavailable.");
-				return ot(i, e, C, T, E);
+				return ut(i, e, C, T, E);
 			});
-			return await n.do("publish-verified-results", Q, () => h(i, r, A)), await n.do("release-provider-masters", st, async () => {
+			return await n.do("publish-verified-results", Q, () => h(i, r, A)), await n.do("release-provider-masters", dt, async () => {
 				for (let e of [m, g]) try {
 					await x(i, "/files/" + e, { method: "DELETE" }, 1e4);
 				} catch {
@@ -1363,20 +1406,20 @@ var st = {
 			};
 		}
 	}
-}, lt = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i, ut = {
+}, pt = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i, mt = {
 	"FRONT_BODY.eps": "FRONT_BODY.eps",
 	"BACK_BODY.eps": "BACK_BODY.eps",
 	"master.zip": "MY_JERSEY_MASTER.zip"
-}, dt = ["front-proof.jpg", "back-proof.jpg"], ft = ["front-master.png", "back-master.png"], pt = {
+}, ht = ["front-proof.jpg", "back-proof.jpg"], gt = ["front-master.png", "back-master.png"], _t = {
 	"Cache-Control": "private, no-store",
 	"X-Content-Type-Options": "nosniff",
 	"Referrer-Policy": "same-origin",
 	"Cross-Origin-Resource-Policy": "same-origin"
-}, mt = (e, t = 200) => Response.json(e, {
+}, vt = (e, t = 200) => Response.json(e, {
 	status: t,
-	headers: pt
-}), $ = (e, t) => mt({ error: e }, t);
-async function ht(e, n, r) {
+	headers: _t
+}), $ = (e, t) => vt({ error: e }, t);
+async function yt(e, n, r) {
 	if (e.headers.get("Origin") !== new URL(e.url).origin || e.headers.get("Sec-Fetch-Site") === "cross-site") return $("Use the production workspace to start a job.", 403);
 	if (!n.OPENAI_API_KEY?.trim()) return $("Production connection pending.", 503);
 	try {
@@ -1385,7 +1428,7 @@ async function ht(e, n, r) {
 		return $("Production setup is incomplete.", 503);
 	}
 	let i = e.headers.get("Idempotency-Key")?.toLowerCase() ?? "";
-	if (!lt.test(i)) return $("The production request is missing a valid job ID.", 400);
+	if (!pt.test(i)) return $("The production request is missing a valid job ID.", 400);
 	let a = Number(e.headers.get("Content-Length"));
 	if (Number.isFinite(a) && a > 10048e3) return $("Reference images must be 10 MB or smaller.", 413);
 	if (!(e.headers.get("Content-Type") ?? "").startsWith("multipart/form-data;")) return $("Upload a reference image to continue.", 415);
@@ -1403,7 +1446,7 @@ async function ht(e, n, r) {
 	let g = await u(f), _ = s.name.replace(/[\\/\u0000-\u001f\u007f]/g, " ").trim().slice(0, 160) || "Jersey reference", v = Date.now();
 	if (!(await n.DB.prepare("INSERT INTO jobs (id, owner, name, source_type, source_hash, mode, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 'queued', ?, ?) ON CONFLICT(id) DO NOTHING").bind(i, r, _, h.type, g, l, v, v).run()).meta.changes) {
 		let e = await d(n, i);
-		return !e || e.owner !== r || e.source_hash !== g || e.mode !== l ? $("That production request ID is already in use.", 409) : mt(await p(n, e), 200);
+		return !e || e.owner !== r || e.source_hash !== g || e.mode !== l ? $("That production request ID is already in use.", 409) : vt(await p(n, e), 200);
 	}
 	try {
 		await n.BUCKET.put(t(i) + "reference", f, {
@@ -1423,21 +1466,21 @@ async function ht(e, n, r) {
 		}
 	}
 	let y = await d(n, i);
-	return y ? mt(await p(n, y), 202) : $("The production job could not be retrieved.", 500);
+	return y ? vt(await p(n, y), 202) : $("The production job could not be retrieved.", 500);
 }
-async function gt(e, n, r) {
-	let i = ft.includes(r) && (r.startsWith("front") ? n.front_ready : n.back_ready), a = n.status === "complete" && (Object.hasOwn(ut, r) || dt.includes(r));
+async function bt(e, n, r) {
+	let i = gt.includes(r) && (r.startsWith("front") ? n.front_ready : n.back_ready), a = n.status === "complete" && (Object.hasOwn(mt, r) || ht.includes(r));
 	if (!i && !a) return $("This production file is not available.", 404);
-	let o = r.endsWith(".eps") && f(n).report?.editableEPS ? $e(r) : r, s = await e.BUCKET.get(t(n.id) + o);
+	let o = r.endsWith(".eps") && f(n).report?.editableEPS ? rt(r) : r, s = await e.BUCKET.get(t(n.id) + o);
 	if (!s) return $("This production file is not available.", 404);
-	let c = new Headers(pt);
-	return s.writeHttpMetadata(c), c.set("Content-Length", String(s.size)), Object.hasOwn(ut, r) && c.set("Content-Disposition", "attachment; filename=\"" + ut[r] + "\""), new Response(s.body, { headers: c });
+	let c = new Headers(_t);
+	return s.writeHttpMetadata(c), c.set("Content-Length", String(s.size)), Object.hasOwn(mt, r) && c.set("Content-Disposition", "attachment; filename=\"" + mt[r] + "\""), new Response(s.body, { headers: c });
 }
-async function _t(e, t, n) {
+async function xt(e, t, n) {
 	let r = await o(e, t);
 	if (e.method === "GET" && n.pathname === "/api/workspace") {
 		let e = !!t.OPENAI_API_KEY?.trim() && !!t.STUDIO_ARTWORK_PROMPT?.trim() && (!!r?.local || !!t.CF_ACCESS_TEAM_DOMAIN && !!t.CF_ACCESS_AUD), n = !!r && e && await Promise.all([j(t), O(t)]).then(() => !0, () => !1);
-		return mt({
+		return vt({
 			available: n,
 			setupPending: !e || !!r && !n,
 			signedIn: !!r,
@@ -1447,26 +1490,26 @@ async function _t(e, t, n) {
 	}
 	if (!r) return $("Sign in to your production workspace.", 401);
 	if (n.pathname === "/api/jobs") {
-		if (e.method === "POST") return ht(e, t, r.owner);
+		if (e.method === "POST") return yt(e, t, r.owner);
 		if (e.method === "GET") {
 			let { results: e } = await t.DB.prepare("SELECT * FROM jobs WHERE owner = ? ORDER BY created_at DESC LIMIT 60").bind(r.owner).all();
-			return mt(e.map((e) => f(e)));
+			return vt(e.map((e) => f(e)));
 		}
 		return $("Method unavailable.", 405);
 	}
 	let i = /^\/api\/jobs\/([\w-]+)(?:\/files\/([\w.-]+))?$/.exec(n.pathname);
-	if (e.method !== "GET" || !i || !lt.test(i[1])) return $("Resource unavailable.", 404);
+	if (e.method !== "GET" || !i || !pt.test(i[1])) return $("Resource unavailable.", 404);
 	let a = await d(t, i[1]);
-	return !a || a.owner !== r.owner ? $("This production job is not available.", 404) : i[2] ? gt(t, a, i[2]) : mt(await p(t, a));
+	return !a || a.owner !== r.owner ? $("This production job is not available.", 404) : i[2] ? bt(t, a, i[2]) : vt(await p(t, a));
 }
-var vt = { async fetch(e, t) {
+var St = { async fetch(e, t) {
 	let n = new URL(e.url);
 	if (n.pathname === "/_pipeline" || n.pathname.startsWith("/_pipeline/")) return new Response(null, { status: 404 });
 	if (!n.pathname.startsWith("/api/")) return t.ASSETS.fetch(e);
 	try {
-		return await _t(e, t, n);
+		return await xt(e, t, n);
 	} catch (e) {
 		return console.error("Workspace request failed", e instanceof Error ? e.name : "unknown"), $("The production workspace could not complete this request.", 500);
 	}
 } };
-export { ct as JerseyProduction, vt as default };
+export { ft as JerseyProduction, St as default };

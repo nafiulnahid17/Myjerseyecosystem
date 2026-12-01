@@ -140,7 +140,7 @@ def trace_eps(path, master, count, density_limit, layout=None):
         ownership = trace_ownership(mask)
         ground_labels = positions[backdrop(master, mask, labels, average)]
     converter = ColorTransform()
-    inks = [converter.solve(color)[0] for color in average]
+    inks, display = zip(*(converter.solve(color) for color in average))
     groups, objects, used_colors = 0, 0, set()
     with path.open("w", encoding="ascii", newline="\n") as out:
         out.write(f"""%!PS-Adobe-3.0 EPSF-3.0
@@ -220,7 +220,8 @@ newpath
     if path.stat().st_size >= LIMIT:
         raise OverflowError("Vector stream exceeds 10 MB")
     return {"palette": len(used_colors), "inkCoverage": round(max(sum(inks[i]) for i in used_colors)*100, 2),
-            "filledPaths": objects, "designParts": names}
+            "filledPaths": objects, "designParts": names,
+            "displaySwatches": [[*inks[i], *map(int, display[i])] for i in sorted(used_colors)]}
 
 
 def load_master(path):

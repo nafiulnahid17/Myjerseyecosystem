@@ -44,6 +44,7 @@ export interface Report {
   cmykProfile: string;
   packageBytes: number;
   editableEPS?: boolean;
+  layeredSVG?: boolean;
 }
 
 export interface Job {

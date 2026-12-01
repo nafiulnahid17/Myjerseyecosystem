@@ -3,7 +3,7 @@ import type { PanelReport } from "../src/contracts";
 import type { Env, JobRow } from "./bindings";
 import { prefix } from "./bindings";
 import { auditEPS, type VectorPaint } from "./eps";
-import { writeIllustratorEPS } from "./designer";
+import { writeDesignerExports, type DisplaySwatch } from "./designer";
 import { dimensions, sha256 } from "./images";
 import { hostedArtifact, hostedFiles, ProductionError } from "./openai";
 
@@ -23,6 +23,7 @@ interface PanelValidation {
   filledPaths: number;
   palette: number;
   designParts?: string[];
+  displaySwatches?: DisplaySwatch[];
 }
 
 interface Validation {
@@ -39,6 +40,11 @@ const hashPattern = /^[0-9a-f]{64}$/;
 
 function isPanelMetrics(value: PanelValidation, masterHash: string) {
   if (!value || value.masterSha256 !== masterHash || ![value.epsSha256, value.previewSha256, value.artworkSha256].every(hash => hashPattern.test(hash))) return false;
+  const swatches = value.displaySwatches;
+  if (swatches !== undefined && (!Array.isArray(swatches) || !swatches.length || swatches.length > 104 ||
+      !swatches.every(swatch => Array.isArray(swatch) && swatch.length === 7 &&
+        swatch.slice(0, 4).every(channel => check(channel, 0, 1)) &&
+        swatch.slice(4).every(channel => Number.isInteger(channel) && check(channel, 0, 255))))) return false;
   const { compare, proof } = value;
   return proof?.length === 2 && proof[0] === 13_200 && proof[1] === 18_600 && !!compare &&
     check(compare.ssim, -1, 1) && check(compare.meanDeltaE, 0, 140) && check(compare.p95DeltaE, 0, 140) &&
@@ -128,6 +134,8 @@ function technicalText(
       "  Approved master SHA-256: " + v.masterSha256,
       "  Verified trace SHA-256: " + v.epsSha256,
       "  Downloaded layered EPS SHA-256: " + hashes[side],
+      "  Layered SVG editing file: " + side.toUpperCase() + "_BODY.svg",
+      "  SVG fills: " + (v.displaySwatches ? "sRGB FOGRA39L soft-proof colors" : "approximate sRGB preview of legacy CMYK swatches"),
     ].join("\n");
   });
   return [
@@ -142,6 +150,7 @@ function technicalText(
     ...sections.flatMap(section => [section, ""]),
     "Color checks compare each rendered EPS with its own canonical RGB artwork. RGB colors outside the CMYK gamut and very fine tonal transitions can differ.",
     "Open either EPS with File > Open in Illustrator. The files contain named, unlocked layers and native CMYK vector groups.",
+    "In Inkscape, open either BODY.svg directly. It contains the same vector geometry in named layers and complete selectable groups. Use the EPS files for native CMYK output.",
     ...(report.front.wholeDesignParts && report.back.wholeDesignParts ? [
       "Every listed feature has one unlocked named layer containing its complete vector group.",
       "Moving a feature reveals background shading estimated from the surrounding visible artwork.",
@@ -166,7 +175,8 @@ export async function packageOutput(env: Env, row: JobRow, validation: Validatio
         await requireHash(data, validation[side].epsSha256);
         const shapes: VectorPaint[] = [];
         const audit = auditEPS(data, shape => shapes.push(shape));
-        const panel = writeIllustratorEPS(file, shapes, audit.clips > 0);
+        const panel = writeDesignerExports(file, shapes, audit.clips > 0, validation[side].displaySwatches);
+        if (!panel.svg) throw new ProductionError("The named SVG layers could not be packaged.");
         reports[side].designParts = panel.designParts;
         reports[side].wholeDesignParts = panel.wholeDesignParts;
         reports[side].groups = panel.groups;
@@ -177,6 +187,7 @@ export async function packageOutput(env: Env, row: JobRow, validation: Validatio
           httpMetadata: { contentType: "application/postscript" },
         });
         files[file] = [panel.bytes, { level: 1 }];
+        files[file.replace(/\.eps$/, ".svg")] = [panel.svg, { level: 1 }];
       } else {
         files[side.toUpperCase() + "_ARTWORK.jpg"] = [new Uint8Array(data), { level: 0 }];
       }
@@ -185,5 +196,6 @@ export async function packageOutput(env: Env, row: JobRow, validation: Validatio
   files["TECHNICAL_REPORT.txt"] = strToU8(technicalText(row, reports, validation, hashes, Date.now()));
   const packed = zipSync(files, { level: 1 });
   await env.BUCKET.put(jobPrefix + "master.zip", packed, { httpMetadata: { contentType: "application/zip" } });
-  return { ...reports, renderer: validation.renderer, cmykProfile: validation.cmykProfile, packageBytes: packed.byteLength, editableEPS: true };
+  return { ...reports, renderer: validation.renderer, cmykProfile: validation.cmykProfile,
+    packageBytes: packed.byteLength, editableEPS: true, layeredSVG: true };
 }
