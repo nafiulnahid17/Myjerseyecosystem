@@ -22,6 +22,7 @@ interface PanelValidation {
   inkCoverage: number;
   filledPaths: number;
   palette: number;
+  designParts?: string[];
 }
 
 interface Validation {
@@ -70,7 +71,8 @@ export async function validatePanel(
   try { audit = auditEPS(eps); }
   catch (error) { throw new ProductionError(error instanceof Error ? error.message : "An EPS did not pass the vector preflight."); }
   if (audit.paths !== measured.filledPaths || measured.palette < audit.cmykColors ||
-      Math.abs(audit.maxInk - measured.inkCoverage) > .015) {
+      Math.abs(audit.maxInk - measured.inkCoverage) > .015 ||
+      JSON.stringify(audit.partNames) !== JSON.stringify(measured.designParts ?? [])) {
     throw new ProductionError("A rendered EPS did not match its native path and ink measurements.");
   }
   await env.BUCKET.put(prefix(jobId) + name, eps, { httpMetadata: { contentType: "application/postscript" } });
@@ -84,7 +86,8 @@ export async function validatePanel(
     if (!correct || size?.type !== "image/jpeg") throw new ProductionError("A downloaded preview did not match the verified artwork dimensions.");
     await env.BUCKET.put(prefix(jobId) + filename, data, { httpMetadata: { contentType: "image/jpeg" } });
   }
-  return { ...audit, compare: measured.compare, proof: measured.proof };
+  const { partNames, ...metrics } = audit;
+  return { ...metrics, compare: measured.compare, proof: measured.proof };
 }
 
 function technicalText(
@@ -103,7 +106,9 @@ function technicalText(
       "  Color: native process Cyan, Magenta, Yellow, Black",
       "  Colors: " + item.cmykColors,
       "  Filled paths and editable objects: " + item.paths,
-      "  Design part labels / unlocked EPS layers: " + item.designParts + " / " + item.groups,
+      "  Unlocked EPS layers: " + item.groups,
+      ...(item.wholeDesignParts ? ["  Whole selectable groups: " + (v.designParts ?? []).join(", ")]
+        : ["  Inferred labels across paint sections: " + item.designParts]),
       "  Coordinate precision in points (decimal digits): " + item.coordinateDigits,
       "  Total subpaths: " + item.subpaths,
       "  Compound fills: " + item.compounds,
@@ -137,8 +142,11 @@ function technicalText(
     ...sections.flatMap(section => [section, ""]),
     "Color checks compare each rendered EPS with its own canonical RGB artwork. RGB colors outside the CMYK gamut and very fine tonal transitions can differ.",
     "Open either EPS with File > Open in Illustrator. The files contain named, unlocked layers and native CMYK vector groups.",
-    "Layers use the documented legacy Illustrator EPS format. A part can occupy multiple layers where artworks overlap in the paint order.",
-    "The 600 DPI trace preflight measures the same CMYK contours. Reordering is limited to paths whose bounds cannot intersect.",
+    ...(report.front.wholeDesignParts && report.back.wholeDesignParts ? [
+      "Every listed feature has one unlocked named layer containing its complete vector group.",
+      "Moving a feature reveals background shading estimated from the surrounding visible artwork.",
+      "The 600 DPI trace preflight measures the same CMYK contour and part order.",
+    ] : ["This earlier job used inferred part labels. Some features occupy multiple layers to preserve paint order."]),
     "",
   ].join("\n");
 }
@@ -160,6 +168,7 @@ export async function packageOutput(env: Env, row: JobRow, validation: Validatio
         const audit = auditEPS(data, shape => shapes.push(shape));
         const panel = writeIllustratorEPS(file, shapes, audit.clips > 0);
         reports[side].designParts = panel.designParts;
+        reports[side].wholeDesignParts = panel.wholeDesignParts;
         reports[side].groups = panel.groups;
         reports[side].bytes = panel.bytes.byteLength;
         reports[side].coordinateDigits = panel.coordinateDigits;

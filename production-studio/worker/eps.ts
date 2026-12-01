@@ -11,6 +11,7 @@ interface VectorAudit {
   closes: number;
   clips: number;
   maxInk: number;
+  partNames: string[];
 }
 
 export interface VectorFootprint {
@@ -25,7 +26,11 @@ export interface VectorFootprint {
 export interface VectorPaint extends VectorFootprint {
   outline: string;
   evenOdd: boolean;
+  part?: string;
 }
+
+export const backgroundPart = "Background and shared pattern";
+export const partNamePattern = /^[A-Za-z0-9][A-Za-z0-9 &/_-]{0,47}$/;
 
 const operators: Record<string, number> = {
   save: 0, restore: 0, gsave: 0, grestore: 0, translate: 2, scale: 2,
@@ -59,11 +64,27 @@ export function auditEPS(buffer: ArrayBuffer, onFill?: (shape: VectorPaint) => v
   const states: { op: string; sx: number; sy: number; tx: number; ty: number; ink: string | null }[] = [];
   const inks = new Set<string>();
   const paintGroups: { depth: number; used: boolean }[] = [];
+  const partNames: string[] = [];
+  const partKeys = new Set<string>();
+  let currentPart: string | undefined;
+  let partStart = -1;
   for (const raw of lines) {
     const line = raw.trim();
     if (!line) continue;
     if (line.startsWith("%")) {
       if (line.startsWith("%%Group: ")) paintGroups.push({ depth: graphics + 1, used: false });
+      if (line.startsWith("%%DesignPart: ")) {
+        const name = line.slice(14);
+        if (!partNamePattern.test(name) || partNames.length >= 13 || partKeys.has(name.toLowerCase()) ||
+            path || paintGroups.length || graphics !== 1 || partStart === fillCount ||
+            (!partNames.length && (fillCount !== 0 || name !== backgroundPart))) {
+          throw new Error("An EPS contained an invalid or repeated design part.");
+        }
+        currentPart = name;
+        partNames.push(name);
+        partKeys.add(name.toLowerCase());
+        partStart = fillCount;
+      }
       continue;
     }
     const parts = line.split(/\s+/);
@@ -144,7 +165,8 @@ export function auditEPS(buffer: ArrayBuffer, onFill?: (shape: VectorPaint) => v
           maxInk = Math.max(maxInk, ink.split(" ").reduce((sum, channel) => sum + Number(channel), 0) * 100);
           const group = paintGroups.at(-1);
           if (group?.depth === graphics) group.used = true;
-          onFill?.({ left, top, right, bottom, rings: path.rings, ink, outline: outline.join("\n"), evenOdd: op === "eofill" });
+          onFill?.({ left, top, right, bottom, rings: path.rings, ink, outline: outline.join("\n"),
+            evenOdd: op === "eofill", part: currentPart });
         } else {
           // The tracing runtime places a single, rectangular trim around the artboard.
           // Keep that print trim in Setup instead of importing it as an editable mask.
@@ -159,8 +181,9 @@ export function auditEPS(buffer: ArrayBuffer, onFill?: (shape: VectorPaint) => v
     }
     if (saves < 0 || graphics < 0 || saves > 3 || graphics > 12) throw new Error("An EPS had an invalid graphics state.");
   }
-  if (page !== 1 || saves !== 0 || graphics !== 0 || paintGroups.length || path?.open || fillCount < 1) {
+  if (page !== 1 || saves !== 0 || graphics !== 0 || paintGroups.length || path?.open || fillCount < 1 || partStart === fillCount) {
     throw new Error("An EPS did not contain valid filled artwork.");
   }
-  return { bytes: buffer.byteLength, paths: fillCount, subpaths, curves, lines: straight, cmykColors: inks.size, groups: groupCount, rasters: 0, compounds, closes, clips, maxInk: +maxInk.toFixed(2) };
+  return { bytes: buffer.byteLength, paths: fillCount, subpaths, curves, lines: straight, cmykColors: inks.size,
+    groups: groupCount, rasters: 0, compounds, closes, clips, maxInk: +maxInk.toFixed(2), partNames };
 }

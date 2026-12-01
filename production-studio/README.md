@@ -4,7 +4,7 @@ Production Studio occupies `/production-studio/` inside My Jersey Ecosystem. It 
 
 The Workflow generates two 1,408 × 1,984 artwork images, locks the masters and obtains the vector reconstruction and Ghostscript proof using OpenAI Hosted Shell. The Worker audits each returned EPS, checks the 10 MB limit and publishes the previews, separate EPS files and Master ZIP only after successful preflight.
 
-The Front and Back EPS downloads include named, unlocked layers and CMYK paths in the documented legacy Illustrator EPS format. In desktop Illustrator, use **File → Open** to select the EPS. The Layers panel exposes the design groups. The same files are included in the Master ZIP.
+The Production stage identifies the main graphics on each locked master and traces every feature as one group. The Front and Back EPS downloads contain an unlocked named layer per group, with native CMYK paths inside. Use **File → Open** in desktop Illustrator and select a group in the Layers panel. The same EPS files are included in the Master ZIP.
 
 ## Connect production
 
@@ -25,6 +25,6 @@ npx wrangler secret put OPENAI_API_KEY --config wrangler.studio.jsonc
 npx wrangler deploy --config wrangler.studio.jsonc
 ```
 
-The preparation command verifies the approved runtime and packages the original prompt for the Worker secret. Keep the generated runtime folder and account configuration out of Git. Future live deploys should use the account-connected configuration and the same approved runtime assets.
+The preparation command verifies the approved runtime, packages the tracing code from this checkout with its existing dependencies, and prepares the original artwork prompt for the Worker secret. Rerun preparation after updating the tracing code so the deployed Worker and hosted runtime use the same pipeline. Keep the generated runtime folder and account configuration out of Git.
 
 The job needs access to OpenAI Images, Responses and Hosted Shell. Its Standard and Fast settings request the corresponding processing tier. Each output report records measured vector geometry and print preflight. Direct Illustrator import and printer-specific approval are separate checks.

@@ -19,6 +19,7 @@ from scipy.spatial import cKDTree
 
 from geometry import ColorTransform, LAB_WEIGHT, PAD, PROFILE, SAMPLES, SRGB, bilateral, group_small_marks, trace_local, train_lab
 from metrics import as_lab, delta_e, ssim
+from parts import backdrop, load_parts, ownership_map, trace_ownership
 from partition import limit
 
 WIDTH, HEIGHT = 1408, 1984
@@ -104,7 +105,7 @@ def write_path(output, geometry):
             output.write((nums + " " if nums else "") + mapping[kind] + "\n")
 
 
-def trace_eps(path, master, count, density_limit):
+def trace_eps(path, master, count, density_limit, layout=None):
     labels, colors, density, average = prepare_colors(master, count)
     n = len(colors)
     tree = {}
@@ -131,7 +132,13 @@ def trace_eps(path, master, count, density_limit):
         intervals[node] = (begin, len(order)-1)
 
     index(root)
-    labels = np.argsort(order).astype(np.int16)[labels]
+    positions = np.argsort(order).astype(np.int16)
+    traced_labels = positions[labels]
+    names, ownership, ground_labels = [], None, traced_labels
+    if layout is not None:
+        names, mask = layout
+        ownership = trace_ownership(mask)
+        ground_labels = positions[backdrop(master, mask, labels, average)]
     converter = ColorTransform()
     inks = [converter.solve(color)[0] for color in average]
     groups, objects, used_colors = 0, 0, set()
@@ -173,13 +180,15 @@ newpath
             if out.tell() >= LIMIT:
                 raise OverflowError("Vector stream exceeds 10 MB")
 
-        def walk(node):
+        def walk(node, region_labels, part_mask):
             if node < n:
                 return
             a, b = tree[node]
-            walk(a)
+            walk(a, region_labels, part_mask)
             lo, hi = intervals[b]
-            active = (labels >= lo) & (labels <= hi)
+            active = (region_labels >= lo) & (region_labels <= hi)
+            if part_mask is not None:
+                active &= part_mask
             color = primary[b]
             difference = np.linalg.norm(colors[color]-colors[primary[a]])
             highlight = np.max(average[color]) > 159
@@ -189,14 +198,29 @@ newpath
             del active
             geometry = [item for shape in traced for item in limit(shape)]
             paint(family(average[color]), color, group_small_marks(geometry))
-            walk(b)
+            walk(b, region_labels, part_mask)
 
+        if names:
+            out.write(f"%%DesignPart: {names[0]}\n")
         paint("Continuous background", primary[root], [rectangle()])
-        walk(root)
+        walk(root, ground_labels, None)
+        # Every feature owns its entire visible footprint, including the
+        # underlying tones inside its silhouette. Keep all of its paint
+        # together so the Illustrator exporter never has to reorder paths.
+        for part_id, name in enumerate(names[1:], 1):
+            mask = ownership == part_id
+            out.write(f"%%DesignPart: {name}\n")
+            silhouette = trace_local(mask, .75, .85, .24, .10)
+            geometry = [item for shape in silhouette for item in limit(shape)]
+            if not geometry:
+                raise ValueError(f"The {name} design group has no vector contour")
+            paint(name, primary[root], group_small_marks(geometry))
+            walk(root, traced_labels, mask)
         out.write("grestore\nrestore\nshowpage\n%%PageTrailer\n%%Trailer\n%%EOF\n")
     if path.stat().st_size >= LIMIT:
         raise OverflowError("Vector stream exceeds 10 MB")
-    return {"palette": len(used_colors), "inkCoverage": round(max(sum(inks[i]) for i in used_colors)*100, 2), "filledPaths": objects}
+    return {"palette": len(used_colors), "inkCoverage": round(max(sum(inks[i]) for i in used_colors)*100, 2),
+            "filledPaths": objects, "designParts": names}
 
 
 def load_master(path):
@@ -269,6 +293,7 @@ def main():
     parser.add_argument("back", type=Path)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--palette", type=int, default=84, choices=[64, 84, 104])
+    parser.add_argument("--parts", type=Path)
     args = parser.parse_args()
     args.directory.mkdir(exist_ok=True, parents=True)
     version = subprocess.check_output([GS, "--version"], text=True, timeout=12).strip()
@@ -277,13 +302,15 @@ def main():
         "sourceProfile": "Embedded RGB ICC when present; sRGB otherwise",
         "proofDpi": 600,
     }
+    parts = load_parts(args.parts) if args.parts else None
     for side, path in (("front", args.front), ("back", args.back)):
         output = args.directory / (side.upper() + "_BODY.eps")
         artwork = args.directory / (side + "-artwork.jpg")
         master = load_master(path)
+        layout = ownership_map(master, parts[side]) if parts is not None else None
         for capacity, density_limit in ((args.palette, 1.0), (60, 1.7), (44, 2.8), (32, 4.6)):
             try:
-                details = trace_eps(output, master, capacity, density_limit)
+                details = trace_eps(output, master, capacity, density_limit, layout)
                 break
             except OverflowError:
                 print(f"Reducing minor tonal details for {side} to keep its EPS under 10 MB", flush=True)

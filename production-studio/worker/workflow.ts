@@ -54,14 +54,14 @@ export class JerseyProduction extends WorkflowEntrypoint<Env, JobParams> {
       await step.do("publish-back-master", recover, async () => { await env.DB.prepare("UPDATE jobs SET back_ready = 1, updated_at = ? WHERE id = ?").bind(Date.now(), id).run(); });
       await done(3, "Locked the native 2K front and back artwork masters.");
 
-      await start(4, "Tracing native vector contours from the locked artwork.");
+      await start(4, "Grouping the main graphics and tracing native vector contours from the locked artwork.");
       const files: string[] = [];
       for (const part of manifest) {
         files.push(await step.do("runtime-" + part.name, recover, () => uploadRuntimePart(env, part)));
       }
       const front = await step.do("mount-front-master", recover, () => uploadMaster(env, id, "front"));
       const back = await step.do("mount-back-master", recover, () => uploadMaster(env, id, "back"));
-      const responseId = await step.do("start-hosted-vectorization", noRepeat, () => startVectorization(env, row.mode, [...files, front, back]));
+      const responseId = await step.do("start-hosted-vectorization", noRepeat, () => startVectorization(env, row.mode, files, front, back));
       let container: string | null = null;
       let proofStarted = false;
       for (let index = 0; index < 144; index++) {
