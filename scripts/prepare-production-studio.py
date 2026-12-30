@@ -20,7 +20,7 @@ TOOLKIT = ROOT / "production-studio" / "toolkit"
 
 def prepare_runtime(setup, prefix, names, prompt):
     """Update the tracing code while retaining the approved runtime dependencies."""
-    replacements = {f"toolkit/{name}": TOOLKIT / name for name in ("production.py", "parts.py")}
+    replacements = {f"toolkit/{name}": TOOLKIT / name for name in ("production.py", "parts.py", "geometry.py", "partition.py")}
     with TemporaryDirectory(dir=DEST.parent) as directory:
         staging = Path(directory)
         original, compiled = staging / "original.tar.gz", staging / "compiled.tar.gz"

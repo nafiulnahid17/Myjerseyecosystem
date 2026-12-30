@@ -58,15 +58,19 @@ def palette_labels(visual, centers):
 
 
 def prepare_colors(master, size):
+    # Sampling a fixed grid can miss an entire pinstripe or isolated logo.
+    # Use every original swatch for flat artwork; keep its ink independent
+    # of interpolated edge pixels and avoid destructive denoising.
+    flat = master.getcolors(maxcolors=size)
     source = np.asarray(master, np.float32)
-    visual = bilateral(source, 14., .56)
-    blurred = ndi.gaussian_filter(visual, (.99, .99, 0))
-    diff = np.linalg.norm(visual-blurred, axis=2)
-    dark = np.clip((61-visual.mean(axis=2))/55, 0, 1)
-    visual += (blurred-visual) * ((.35+dark*.65) * np.clip((10-diff)/12, 0, .61))[..., None]
-    del source, blurred, diff, dark
+    if flat is not None:
+        colors = np.array(sorted(color for _, color in flat), dtype=np.float32)
+        centers = as_lab(colors) * LAB_WEIGHT
+        labels, used, counts, _ = palette_labels(source, centers)
+        return labels, used, counts, colors[cKDTree(centers).query(used)[1]]
+    visual = bilateral(source, 14., .36)
     train = as_lab(visual)*LAB_WEIGHT
-    count = min(size, len(np.unique(np.asarray(master)[::16, ::16].reshape(-1, 3), axis=0)))
+    count = min(size, train.shape[0] * train.shape[1])
     centers = np.unique(train_lab(train, np.ones(train.shape[:2], bool), max(1, count)), axis=0)
     if not np.isfinite(centers).all():
         centers = centers[np.isfinite(centers).all(axis=1)]
@@ -193,8 +197,10 @@ newpath
             difference = np.linalg.norm(colors[color]-colors[primary[a]])
             highlight = np.max(average[color]) > 159
             minimum = (1.05 if difference > 17 else (3.50 if difference > 8 else (4.6 if highlight else 10.5))) * density_limit
-            smooth, fit, epsilon = (.87, .25, .20) if difference > 14 else (1.03, .43, .33)
-            traced = trace_local(active, minimum, smooth, fit * density_limit**.33, epsilon * density_limit**.4)
+            # Fit cubics once. Do not subsequently replace shallow curves
+            # with chords just to save bytes.
+            smooth, fit = (.92, .14) if difference > 14 else (1.05, .22)
+            traced = trace_local(active, minimum, smooth, fit * density_limit**.33, 0.0)
             del active
             geometry = [item for shape in traced for item in limit(shape)]
             paint(family(average[color]), color, group_small_marks(geometry))
@@ -210,7 +216,7 @@ newpath
         for part_id, name in enumerate(names[1:], 1):
             mask = ownership == part_id
             out.write(f"%%DesignPart: {name}\n")
-            silhouette = trace_local(mask, .75, .85, .24, .10)
+            silhouette = trace_local(mask, .75, .85, .14, 0.0)
             geometry = [item for shape in silhouette for item in limit(shape)]
             if not geometry:
                 raise ValueError(f"The {name} design group has no vector contour")
@@ -288,6 +294,15 @@ def measure(master, render):
             "rmse": round(float(np.sqrt(np.square(a-b).mean())), 5)}
 
 
+def verify_fidelity(metrics, reduced):
+    """Do not publish a badly degraded proof just because it fits the byte limit."""
+    # Allow gamut shifts in the normal CMYK conversion. A size-driven
+    # reduction must also clear a stricter structural similarity floor.
+    minimum = .95 if reduced else .90
+    if not np.isfinite(list(metrics.values())).all() or metrics["ssim"] < minimum:
+        raise ValueError(f"EPS proof lost artwork structure (SSIM {metrics['ssim']}, minimum {minimum})")
+
+
 def verify_frame(master, render):
     """Detect a missing strip even if a renderer returns the correct page size."""
     if master.size != render.size:
@@ -332,7 +347,7 @@ def main():
     parser.add_argument("front", type=Path)
     parser.add_argument("back", type=Path)
     parser.add_argument("directory", type=Path)
-    parser.add_argument("--palette", type=int, default=84, choices=[64, 84, 104])
+    parser.add_argument("--palette", type=int, default=104, choices=[64, 84, 104])
     parser.add_argument("--parts", type=Path)
     args = parser.parse_args()
     args.directory.mkdir(exist_ok=True, parents=True)
@@ -348,17 +363,18 @@ def main():
         artwork = args.directory / (side + "-artwork.jpg")
         master = load_master(path)
         layout = ownership_map(master, parts[side]) if parts is not None else None
-        for capacity, density_limit in ((args.palette, 1.0), (60, 1.7), (44, 2.8), (32, 4.6)):
+        for capacity, density_limit in ((args.palette, 1.0), (min(args.palette, 84), 1.35), (64, 1.7)):
             try:
                 details = trace_eps(output, master, capacity, density_limit, layout)
                 break
             except OverflowError:
-                print(f"Reducing minor tonal details for {side} to keep its EPS under 10 MB", flush=True)
+                print(f"{side} EPS exceeded 10 MB at palette capacity {capacity}", flush=True)
                 output.unlink(missing_ok=True)
         else:
             raise ValueError(f"{side} EPS could not meet the 10 MB requirement")
         master.save(artwork, quality=95, subsampling=0, optimize=True, icc_profile=Path(SRGB).read_bytes())
-        result[side] = {**details, "masterSha256": digest(path), "epsSha256": digest(output)}
+        result[side] = {**details, "paletteCapacity": capacity, "densityLimit": density_limit,
+                        "masterSha256": digest(path), "epsSha256": digest(output)}
         print(f"MYJERSEY_VECTOR_DONE={side}", flush=True)
 
     print("MYJERSEY_STAGE=validation", flush=True)
@@ -369,8 +385,9 @@ def main():
         master = load_master(path)
         frame = verify_frame(master, render)
         metrics = measure(master, render)
+        verify_fidelity(metrics, result[side]["densityLimit"] > 1)
         render.thumbnail((900, 1268), Image.Resampling.LANCZOS)
-        render.save(preview, quality=91, optimize=True, icc_profile=Path(SRGB).read_bytes())
+        render.save(preview, quality=96, optimize=True, icc_profile=Path(SRGB).read_bytes())
         result[side].update({"compare": metrics, "frameEdges": frame, "proof": render_600_dpi(output),
                              "previewSha256": digest(preview), "artworkSha256": digest(args.directory / (side + "-artwork.jpg"))})
         print(f"MYJERSEY_PROOF_DONE={side}", flush=True)

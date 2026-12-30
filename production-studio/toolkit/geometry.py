@@ -2,6 +2,7 @@
 import ctypes as ct
 import os
 from collections import defaultdict
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -56,14 +57,18 @@ pot.potrace_trace.argtypes = [ct.POINTER(Parameters), ct.POINTER(Bitmap)]
 pot.potrace_trace.restype = ct.POINTER(TraceState)
 
 
-simp = ct.CDLL(os.environ.get("MYJERSEY_SIMPLIFY", str(ROOT / "path_simplify.so")))
-simp.simplify_path.argtypes = [ct.c_void_p, ct.c_int, ct.c_double, ct.c_void_p, ct.c_void_p]
-simp.simplify_path.restype = ct.c_int
+@lru_cache(maxsize=1)
+def _simplifier():
+    simp = ct.CDLL(os.environ.get("MYJERSEY_SIMPLIFY", str(ROOT / "path_simplify.so")))
+    simp.simplify_path.argtypes = [ct.c_void_p, ct.c_int, ct.c_double, ct.c_void_p, ct.c_void_p]
+    simp.simplify_path.restype = ct.c_int
+    return simp
 
 
 def simplify_near_straight(commands, eps):
     if len(commands) < 6 or eps < .05:
         return commands
+    simp = _simplifier()
     commands = commands[:-1]
     array = np.zeros((len(commands), 7), dtype=np.float64)
     for i, (command, *c) in enumerate(commands):
