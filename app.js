@@ -57,7 +57,7 @@ async function statusCheck(){
   const r=await fetch('/api/status',{cache:'no-store',credentials:'same-origin'});
   if(!r.ok){const details=await r.json().catch(()=>({}));throw Error('Engine status HTTP '+r.status+': '+apiError(details))}
   const j=await r.json();if(j.source!=='live_health_requests')throw Error('Unverified health response');
-  state.status=j.engines||{};
+  state.status=j.engines||{};state.previewConfigured=j.previewConfigured===true;
   log('Live health check received');
   if(connected('frame')){try{const c=await call('frame','api/frameforge/templates');if(Array.isArray(c.mockup)&&Array.isArray(c.video))state.templates=c}catch(e){log('Frame Forge catalog unavailable: '+e.message)}}
  }catch(e){state.status={};log('Gateway unavailable: '+e.message);notify(e.message)}
@@ -121,6 +121,15 @@ function render() {
     support: supportPage, 'get-support': () => supportForm('get-support'), report: () => supportForm('report'), settings: settingsPage };
   document.querySelector('#mainContent').innerHTML = (pages[state.tool] || homeV4)();
   document.querySelectorAll('.nav-item').forEach(button => button.classList.toggle('selected', button.dataset.tool === state.tool));
+  const previewTask = {home:'artwork', frame:'mockup', assets:'edit', autofly:'brief'}[state.tool];
+  if (state.previewConfigured && previewTask && (state.tool==='home'
+      ? Object.values(state.status).some(item=>item.state!=='online') : !connected(state.tool))) {
+    const link=document.createElement('a');
+    link.href='/api/preview?task='+previewTask;
+    link.textContent='Cloudflare backup · '+({artwork:'Jersey concept',mockup:'Image mockup',edit:'Edit an image',brief:'Design brief'})[previewTask]+' →';
+    link.style.cssText='display:block;padding:12px 18px;border-radius:12px;background:#10324a;color:#93ffe0;font-weight:600;margin:0 0 14px;grid-column:1/-1';
+    document.querySelector('#mainContent').prepend(link);
+  }
   const statuses = Object.values(state.status);
   const ready = statuses.filter(item => item.state === 'online').length;
   const label = statuses.length ? ready + '/4 ready' : 'Not connected';

@@ -107,7 +107,7 @@ with ZipFile(args.setup_zip) as z:
     prepare_runtime(z, runtime, names, prompt)
 
 config = json.loads((ROOT / "wrangler.jsonc").read_text())
-config["d1_databases"] = [{
+config["d1_databases"] = [*config.get("d1_databases", []), {
     "binding": "DB", "database_name": "my-jersey-jobs", "database_id": args.database_id,
     "migrations_dir": "production-studio/migrations",
 }]
